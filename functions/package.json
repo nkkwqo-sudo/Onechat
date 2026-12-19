@@ -1,0 +1,16 @@
+{
+  "name": "notechat-cloud-functions",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Functions for real-time message delivery and read receipts in Notechat",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "test": "node --test receipts.test.js notifications.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

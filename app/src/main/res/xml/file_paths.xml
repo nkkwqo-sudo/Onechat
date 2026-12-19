@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="media_decrypted" path="media_decrypted/" />
+    <cache-path name="voice_enc" path="voice_enc/" />
+    <cache-path name="camera_capture" path="camera_capture/" />
+    <cache-path name="qr_share" path="qr_share/" />
+    <cache-path name="app_updates" path="updates/" />
+    <cache-path name="sticker_web" path="sticker_web/" />
+</paths>

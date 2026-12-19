@@ -1,0 +1,1888 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Notechat Stickers" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0e1621" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f0f2f5" media="(prefers-color-scheme: light)" />
+  <title>Notechat Sticker Studio — Web / Android / iPhone</title>
+  <style>
+    :root {
+      --bg: #f0f4f9;
+      --surface: rgba(255, 255, 255, 0.80);
+      --surface-strong: rgba(255, 255, 255, 0.94);
+      --border: rgba(255, 255, 255, 0.92);
+      --border-subtle: rgba(15, 23, 42, 0.10);
+      --text: #111827;
+      --muted: #5b6575;
+      --primary: #2688eb;
+      --primary-hover: #1474d6;
+      --cyan: #0891b2;
+      --tertiary: #6366f1;
+      --danger: #e11d48;
+      --chip-bg: rgba(255, 255, 255, 0.72);
+      --chip-active: rgba(38, 136, 235, 0.15);
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      --glow-1: rgba(38, 136, 235, 0.18);
+      --glow-2: rgba(6, 182, 212, 0.15);
+      --glow-3: rgba(99, 102, 241, 0.11);
+      --glass-blur: 22px;
+      --glass-backdrop-blur: 12px;
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0c141f;
+        --surface: rgba(23, 33, 43, 0.76);
+        --surface-strong: rgba(30, 42, 56, 0.92);
+        --border: rgba(255, 255, 255, 0.12);
+        --border-subtle: rgba(255, 255, 255, 0.08);
+        --text: #f5f7fa;
+        --muted: #93a3b8;
+        --primary: #5eb5f7;
+        --primary-hover: #3ca3f3;
+        --cyan: #22d3ee;
+        --tertiary: #818cf8;
+        --danger: #fb7185;
+        --chip-bg: rgba(30, 42, 56, 0.75);
+        --chip-active: rgba(94, 181, 247, 0.22);
+        --shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+        --glow-1: rgba(34, 211, 238, 0.16);
+        --glow-2: rgba(38, 136, 235, 0.15);
+        --glow-3: rgba(99, 102, 241, 0.14);
+        color-scheme: dark;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0c141f;
+      --surface: rgba(23, 33, 43, 0.76);
+      --surface-strong: rgba(30, 42, 56, 0.92);
+      --border: rgba(255, 255, 255, 0.12);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text: #f5f7fa;
+      --muted: #93a3b8;
+      --primary: #5eb5f7;
+      --primary-hover: #3ca3f3;
+      --cyan: #22d3ee;
+      --tertiary: #818cf8;
+      --danger: #fb7185;
+      --chip-bg: rgba(30, 42, 56, 0.75);
+      --chip-active: rgba(94, 181, 247, 0.22);
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+      --glow-1: rgba(34, 211, 238, 0.16);
+      --glow-2: rgba(38, 136, 235, 0.15);
+      --glow-3: rgba(99, 102, 241, 0.14);
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 12% 8%, var(--glow-1), transparent 46%),
+        radial-gradient(circle at 88% 18%, var(--glow-2), transparent 44%),
+        radial-gradient(circle at 48% 92%, var(--glow-3), transparent 48%);
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left));
+      background: var(--surface);
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      backdrop-filter: blur(var(--glass-blur));
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .settings-drawer {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));
+      display: none;
+    }
+
+    .settings-drawer.open {
+      display: block;
+      padding-top: 12px;
+    }
+
+    .blur-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .blur-slider-row input[type="range"] {
+      flex: 1;
+      height: 36px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .blur-value-pill {
+      min-width: 56px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--primary);
+      background: var(--chip-active);
+      border-radius: 999px;
+      padding: 5px 10px;
+    }
+
+    body.eco-mode {
+      background-image: none !important;
+      --glass-blur: 0px;
+      --glass-backdrop-blur: 0px;
+    }
+
+    body.eco-mode .glass-card,
+    body.eco-mode .topbar,
+    body.eco-mode .mobile-tabs {
+      background: var(--surface-strong);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    body.eco-mode .sticker-tile,
+    body.eco-mode .sticker-tile img {
+      animation: none !important;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      background: linear-gradient(135deg, rgba(6,182,212,0.22), rgba(38,136,235,0.20));
+      border: 1px solid rgba(34,211,238,0.38);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 16px calc(14px + env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    @media (min-width: 960px) {
+      .container {
+        grid-template-columns: 440px 1fr;
+        align-items: start;
+        padding-bottom: 32px;
+      }
+      .mobile-tabs { display: none !important; }
+      .tab-pane { display: block !important; }
+    }
+
+    .glass-card {
+      background: var(--surface);
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      backdrop-filter: blur(var(--glass-blur));
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .icon-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font-size: 17px;
+      background: rgba(38, 136, 235, 0.14);
+      border: 1px solid rgba(38, 136, 235, 0.26);
+      flex-shrink: 0;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .row-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .grow { flex: 1; min-width: 0; }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    input[type="text"], textarea {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 13px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-strong);
+      color: var(--text);
+      font-size: 16px; /* Prevents iOS Safari zoom on focus */
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    textarea {
+      min-height: 92px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(38, 136, 235, 0.18);
+    }
+
+    button, .file-btn {
+      appearance: none;
+      min-height: 46px;
+      padding: 0 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--chip-bg);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+    }
+
+    button:active, .file-btn:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--cyan));
+      color: #fff;
+      border: none;
+      box-shadow: 0 6px 18px rgba(38, 136, 235, 0.28);
+    }
+
+    .btn-danger {
+      color: var(--danger);
+      background: rgba(225, 29, 72, 0.10);
+      border-color: rgba(225, 29, 72, 0.24);
+    }
+
+    .icon-btn {
+      width: 44px;
+      min-width: 44px;
+      height: 44px;
+      min-height: 44px;
+      padding: 0;
+      border-radius: 12px;
+    }
+
+    .chip {
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      background: var(--chip-bg);
+    }
+
+    .chip.active {
+      background: var(--chip-active);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .grad-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 5px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .dropzone {
+      border: 1.5px dashed rgba(38, 136, 235, 0.46);
+      background: rgba(38, 136, 235, 0.06);
+      border-radius: 18px;
+      padding: 16px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .dropzone.dragover {
+      background: rgba(34, 211, 238, 0.16);
+      border-color: var(--cyan);
+    }
+
+    .dropzone input[type="file"] { display: none; }
+
+    .sticker-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .sticker-tile {
+      position: relative;
+      width: 82px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .sticker-art {
+      width: 78px;
+      height: 78px;
+      border-radius: 18px;
+      display: grid;
+      place-items: center;
+      font-size: 38px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.14);
+      position: relative;
+      background: var(--surface-strong);
+    }
+
+    .sticker-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .sticker-art.outlined {
+      border: 3px solid #fff;
+    }
+
+    @keyframes sticker-wobble {
+      0%, 100% { transform: rotate(0deg) scale(1); }
+      20% { transform: rotate(-7deg) scale(1.03); }
+      40% { transform: rotate(6deg) scale(1.02); }
+      60% { transform: rotate(-4deg) scale(1.01); }
+      80% { transform: rotate(2.5deg) scale(1); }
+    }
+
+    @keyframes sticker-pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.09); }
+    }
+
+    body[data-anim="wobble"] .sticker-art {
+      animation: sticker-wobble 1.6s ease-in-out infinite;
+    }
+
+    body[data-anim="pulse"] .sticker-art {
+      animation: sticker-pulse 1.2s ease-in-out infinite;
+    }
+
+    .anim-toggle-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .anim-chip {
+      min-height: 36px;
+      padding: 0 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--chip-bg);
+    }
+
+    .anim-chip.active {
+      background: var(--chip-active);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .sticker-label {
+      font-size: 11px;
+      color: var(--muted);
+      max-width: 80px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tile-remove {
+      position: absolute;
+      top: -6px;
+      right: -4px;
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      min-height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--danger);
+      color: #fff;
+      border: 2px solid var(--bg);
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .tile-dl {
+      position: absolute;
+      bottom: 18px;
+      right: 2px;
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      min-height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      border: none;
+      font-size: 11px;
+    }
+
+    .pack-card {
+      background: var(--surface-strong);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pack-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pack-name {
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.14);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.30);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 24px 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .toggle-row input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--primary);
+    }
+
+    .mobile-tabs {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 8px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+      background: var(--surface);
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      backdrop-filter: blur(var(--glass-blur));
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .mobile-tabs button {
+      min-height: 48px;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 11px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 14px;
+    }
+
+    .mobile-tabs button.active {
+      background: var(--chip-active);
+      color: var(--primary);
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(84px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(16px);
+      background: rgba(15, 23, 42, 0.92);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 90;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 959px) {
+      .tab-pane { display: none; }
+      .tab-pane.active { display: flex; flex-direction: column; gap: 16px; }
+    }
+
+    /* Lightweight Crop & Scale Modal */
+    .crop-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+      background: rgba(5, 10, 20, 0.72);
+      -webkit-backdrop-filter: blur(var(--glass-backdrop-blur));
+      backdrop-filter: blur(var(--glass-backdrop-blur));
+    }
+
+    .crop-backdrop.open {
+      display: flex;
+    }
+
+    .crop-dialog {
+      width: 100%;
+      max-width: 420px;
+      max-height: 100%;
+      overflow-y: auto;
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .crop-stage {
+      position: relative;
+      width: 100%;
+      max-width: 288px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      border-radius: 22px;
+      overflow: hidden;
+      background: repeating-conic-gradient(rgba(148, 163, 184, 0.16) 0% 25%, transparent 0% 50%) 50% / 18px 18px;
+      border: 1px solid var(--border-subtle);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+
+    .crop-stage:active { cursor: grabbing; }
+
+    .crop-stage canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    .crop-zoom-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .crop-zoom-row input[type="range"] {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .crop-zoom-val {
+      min-width: 44px;
+      text-align: right;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--primary);
+    }
+
+    .crop-mini-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 12px;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge" aria-hidden="true">🎨</div>
+      <div>
+        <h1>Notechat Sticker Studio</h1>
+        <p>Веб-версия для ПК, Android и iPhone</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="settingsToggle" class="icon-btn" type="button" aria-label="Настройки студии" aria-expanded="false" aria-controls="studioSettingsPanel" title="Настройки">⚙️</button>
+      <button id="themeToggle" class="icon-btn" type="button" aria-label="Переключить тему" title="Переключить тему">🌓</button>
+    </div>
+  </header>
+
+  <section id="studioSettingsPanel" class="settings-drawer" aria-label="Настройки Sticker Studio">
+    <div class="glass-card">
+      <div class="card-header">
+        <div class="card-title-row">
+          <div class="icon-badge" aria-hidden="true">🎛️</div>
+          <h2>Настройки интерфейса</h2>
+        </div>
+        <button id="settingsCloseBtn" class="icon-btn" type="button" aria-label="Скрыть настройки" style="min-width:36px;min-height:36px;">✕</button>
+      </div>
+      <div>
+        <div class="hint" style="margin-bottom:4px;font-weight:600;">Интенсивность размытия стекла (Glassmorphism)</div>
+        <div class="blur-slider-row">
+          <input id="glassBlurSlider" type="range" min="0" max="40" step="1" value="22" aria-label="Интенсивность размытия стекла" />
+          <span id="glassBlurValue" class="blur-value-pill">22 px</span>
+        </div>
+      </div>
+      <label class="toggle-row">
+        <span>Эко-режим для слабых телефонов (без размытия и тяжёлых анимаций)</span>
+        <input id="ecoModeToggle" type="checkbox" />
+      </label>
+    </div>
+  </section>
+
+  <main class="container">
+    <!-- Left / Tab 1: Creator -->
+    <section id="paneCreate" class="tab-pane active" aria-label="Создание стикерпака">
+      <div class="glass-card">
+        <div class="card-header">
+          <div class="card-title-row">
+            <div class="icon-badge" aria-hidden="true">✨</div>
+            <div>
+              <h2>Новый стикерпак</h2>
+            </div>
+          </div>
+          <span class="pill" id="draftCountPill">0 / 32</span>
+        </div>
+        <p class="hint">Создавайте эмодзи-стикеры или загружайте фото с компьютера, Android или iPhone — формат совместим с консолью Notechat.</p>
+
+        <div class="row">
+          <label class="grow">Название набора
+            <input id="packTitle" type="text" maxlength="40" placeholder="Например: Мои мемы" />
+          </label>
+          <label style="width: 82px;">Значок
+            <input id="packBadge" type="text" maxlength="4" value="🎨" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label style="width: 82px;">Эмодзи
+            <input id="itemEmoji" type="text" maxlength="4" value="🔥" />
+          </label>
+          <label class="grow">Подпись стикера
+            <input id="itemLabel" type="text" maxlength="24" placeholder="Например: Огонь!" />
+          </label>
+        </div>
+
+        <div>
+          <div class="hint" style="margin-bottom:6px;font-weight:600;">Фон градиента:</div>
+          <div id="gradientPicker" class="row-wrap"></div>
+        </div>
+
+        <label class="toggle-row">
+          <span>Белая рамка для загруженных фото</span>
+          <input id="outlineToggle" type="checkbox" checked />
+        </label>
+
+        <div id="dropzone" class="dropzone" role="region" aria-label="Загрузка изображений стикеров">
+          <div style="font-size:26px" aria-hidden="true">📷</div>
+          <div style="font-size:13px;font-weight:600;">Перетащите картинки сюда или выберите файл</div>
+          <div class="hint">PNG, JPG, WebP — обрезка и масштаб в 256×256</div>
+          <div class="row-wrap" style="justify-content:center;margin-top:4px;">
+            <label class="file-btn" for="photoInput">Выбрать фото</label>
+            <input id="photoInput" type="file" accept="image/*" multiple />
+            <button id="addEmojiBtn" type="button">+ Эмодзи-стикер</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="hint" style="margin-bottom:6px;font-weight:600;">Анимация предпросмотра стикеров:</div>
+          <div class="anim-toggle-row" id="draftAnimToggle" role="group" aria-label="Анимация предпросмотра черновика">
+            <button type="button" class="anim-chip active" data-anim-mode="none">Статично</button>
+            <button type="button" class="anim-chip" data-anim-mode="wobble">〰️ Покачивание</button>
+            <button type="button" class="anim-chip" data-anim-mode="pulse">💓 Пульсация</button>
+          </div>
+        </div>
+
+        <div id="draftPreview" class="sticker-strip"></div>
+
+        <button id="savePackBtn" class="btn-primary" type="button" disabled>Сохранить стикерпак</button>
+      </div>
+    </section>
+
+    <!-- Right / Tab 2 & 3: Manager + Share/Import -->
+    <section id="paneRight" class="tab-pane active" style="display:flex;flex-direction:column;gap:16px;">
+      <div id="cardPacks" class="glass-card">
+        <div class="card-header">
+          <div class="card-title-row">
+            <div class="icon-badge" aria-hidden="true">📦</div>
+            <h2>Мои стикерпаки</h2>
+          </div>
+          <span class="pill" id="packsCountPill">0 паков</span>
+        </div>
+        <div class="anim-toggle-row" id="packsAnimToggle" role="group" aria-label="Анимация предпросмотра сохранённых паков">
+          <button type="button" class="anim-chip active" data-anim-mode="none">Статично</button>
+          <button type="button" class="anim-chip" data-anim-mode="wobble">〰️ Покачивание</button>
+          <button type="button" class="anim-chip" data-anim-mode="pulse">💓 Пульсация</button>
+        </div>
+        <div id="packsList" style="display:flex;flex-direction:column;gap:12px;"></div>
+      </div>
+
+      <div id="cardExchange" class="glass-card">
+        <div class="card-header">
+          <div class="card-title-row">
+            <div class="icon-badge" aria-hidden="true">🔗</div>
+            <h2>Обмен с Notechat Android / iPhone</h2>
+          </div>
+        </div>
+        <p class="hint">Вставьте код или JSON-файл стикерпака из консоли Android, чтобы отредактировать его, скачать PNG или поделиться ссылкой.</p>
+        <label>Код или JSON стикерпака
+          <textarea id="importJsonInput" placeholder='{"__nova_pack__":1,"kind":"CUSTOM","title":"...","stickers":[...]}'></textarea>
+        </label>
+        <div class="row-wrap">
+          <button id="importBtn" class="btn-primary grow" type="button">Импортировать в студию</button>
+          <label class="file-btn" for="importFileInput">Открыть .json</label>
+          <input id="importFileInput" type="file" accept=".json,application/json" style="display:none" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="mobile-tabs" aria-label="Разделы студии">
+    <button type="button" data-tab="create" class="active"><span>✨</span><span>Создать</span></button>
+    <button type="button" data-tab="packs"><span>📦</span><span>Паки</span></button>
+    <button type="button" data-tab="exchange"><span>🔗</span><span>Обмен</span></button>
+  </nav>
+
+  <div id="cropModal" class="crop-backdrop" role="dialog" aria-modal="true" aria-labelledby="cropModalTitle">
+    <div class="crop-dialog">
+      <div class="card-header">
+        <div class="card-title-row">
+          <div class="icon-badge" aria-hidden="true">✂️</div>
+          <div>
+            <h2 id="cropModalTitle">Обрезка и масштаб</h2>
+          </div>
+        </div>
+        <span class="pill" id="cropQueuePill">1 / 1</span>
+      </div>
+      <p class="hint">Двигайте фото пальцем или мышью, масштабируйте щипком, колёсиком или ползунком.</p>
+
+      <div class="crop-stage" id="cropStage">
+        <canvas id="cropCanvas" width="256" height="256" aria-label="Предпросмотр обрезки стикера 256x256"></canvas>
+      </div>
+
+      <div class="crop-zoom-row">
+        <button type="button" id="cropZoomOutBtn" class="crop-mini-btn" aria-label="Уменьшить">−</button>
+        <input type="range" id="cropZoomSlider" min="1" max="3.5" step="0.02" value="1" aria-label="Масштаб" />
+        <button type="button" id="cropZoomInBtn" class="crop-mini-btn" aria-label="Увеличить">+</button>
+        <span id="cropZoomVal" class="crop-zoom-val">1.0×</span>
+      </div>
+
+      <div class="row-wrap">
+        <button type="button" id="cropRotateBtn" class="chip">↻ 90°</button>
+        <button type="button" id="cropResetBtn" class="chip">⌖ По центру</button>
+        <label class="chip" style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="cropOutlineToggle" style="width:16px;height:16px;margin:0;accent-color:var(--primary);" checked />
+          <span>Рамка</span>
+        </label>
+      </div>
+
+      <div>
+        <div class="hint" style="margin-bottom:5px;font-weight:600;">Фильтр фото:</div>
+        <div id="cropFilterRow" class="row-wrap" role="group" aria-label="Фильтры фото">
+          <button type="button" class="anim-chip active" data-filter="none">Оригинал</button>
+          <button type="button" class="anim-chip" data-filter="grayscale">Ч/Б</button>
+          <button type="button" class="anim-chip" data-filter="sepia">Сепия</button>
+          <button type="button" class="anim-chip" data-filter="contrast">Контраст</button>
+        </div>
+      </div>
+
+      <label>Подпись стикера
+        <input id="cropLabelInput" type="text" maxlength="24" placeholder="Например: Фото" />
+      </label>
+
+      <div class="row-wrap">
+        <button type="button" id="cropSkipBtn">Пропустить</button>
+        <button type="button" id="cropApplyBtn" class="btn-primary grow">Добавить 256×256</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'notechat_sticker_studio_packs_v1';
+      const THEME_KEY = 'notechat_sticker_studio_theme';
+      const BLUR_KEY = 'notechat_sticker_studio_blur_v1';
+      const ECO_KEY = 'notechat_sticker_studio_eco_v1';
+      const MAX_STICKERS = 32;
+      const GRADIENTS = [
+        { name: 'Циан', start: 0xFF06B6D4, end: 0xFF2563EB, css: ['#06b6d4', '#2563eb'] },
+        { name: 'Неон', start: 0xFFEC4899, end: 0xFF9333EA, css: ['#ec4899', '#9333ea'] },
+        { name: 'Закат', start: 0xFFF97316, end: 0xFFFACC15, css: ['#f97316', '#facc15'] },
+        { name: 'Изумруд', start: 0xFF059669, end: 0xFF14B8A6, css: ['#059669', '#14b8a6'] },
+        { name: 'Индиго', start: 0xFF4F46E5, end: 0xFF0EA5E9, css: ['#4f46e5', '#0ea5e9'] },
+      ];
+
+      let selectedGradient = 0;
+      let draftStickers = [];
+      let packs = loadPacks();
+      let toastTimer = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+      }
+
+      function hexFromArgbInt(val, fallback) {
+        if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+        return '#' + ((val >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0');
+      }
+
+      function loadPacks() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function persistPacks() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(packs));
+          return true;
+        } catch {
+          showToast('Недостаточно места в браузере — уменьшите число фото');
+          return false;
+        }
+      }
+
+      function toAndroidShareJson(pack) {
+        return JSON.stringify({
+          __nova_pack__: 1,
+          kind: 'CUSTOM',
+          id: String(pack.id || ('custom_' + Date.now())).slice(0, 48),
+          title: String(pack.title || 'Стикерпак').slice(0, 40),
+          badge: String(pack.badgeEmoji || '🎨').slice(0, 8),
+          stickers: (pack.stickers || []).slice(0, 32).map((stk) => {
+            const out = {
+              id: String(stk.id || ('cs_' + Date.now())).slice(0, 48),
+              l: String(stk.label || 'Стикер').slice(0, 24),
+              e: String(stk.emoji || '✨').slice(0, 8),
+              s: typeof stk.startHex === 'number' ? stk.startHex : GRADIENTS[0].start,
+              n: typeof stk.endHex === 'number' ? stk.endHex : GRADIENTS[0].end,
+            };
+            if (stk.imageUrl) out.u = String(stk.imageUrl).slice(0, 512);
+            if (stk.inlineBase64) out.b64 = String(stk.inlineBase64);
+            return out;
+          }),
+        });
+      }
+
+      function parseImportedJson(raw) {
+        const obj = JSON.parse(raw.trim());
+        if (!obj || typeof obj !== 'object') throw new Error('Неверный формат JSON');
+        const list = Array.isArray(obj.stickers) ? obj.stickers : [];
+        if (list.length === 0) throw new Error('В стикерпаке нет стикеров');
+        return {
+          id: String(obj.id || ('web_' + Date.now())).slice(0, 48),
+          title: String(obj.title || 'Импортированный набор').slice(0, 40),
+          badgeEmoji: String(obj.badge || obj.badgeEmoji || '✨').slice(0, 8),
+          createdAtMs: Date.now(),
+          stickers: list.slice(0, MAX_STICKERS).map((s, idx) => ({
+            id: String(s.id || ('cs_' + Date.now() + '_' + idx)).slice(0, 48),
+            label: String(s.l || s.label || 'Стикер').slice(0, 24),
+            emoji: String(s.e || s.emoji || '✨').slice(0, 8),
+            startHex: typeof s.s === 'number' ? s.s : (typeof s.startHex === 'number' ? s.startHex : GRADIENTS[0].start),
+            endHex: typeof s.n === 'number' ? s.n : (typeof s.endHex === 'number' ? s.endHex : GRADIENTS[0].end),
+            imageUrl: typeof s.u === 'string' && /^https?:\/\//i.test(s.u) ? s.u : '',
+            inlineBase64: typeof s.b64 === 'string' ? s.b64.replace(/^data:image\/[^;]+;base64,/, '') : (typeof s.inlineBase64 === 'string' ? s.inlineBase64 : ''),
+          })),
+        };
+      }
+
+      // Lightweight interactive Crop & Scale controller
+      const cropState = {
+        queue: [],
+        total: 0,
+        done: 0,
+        img: null,
+        fileName: '',
+        scale: 1,
+        offsetX: 0, // normalized in output pixels (256x256 space)
+        offsetY: 0,
+        rotation: 0, // 0, 90, 180, 270
+        outline: true,
+        filter: 'none', // none | grayscale | sepia | contrast
+        pointers: new Map(),
+        pinchStartDist: 0,
+        pinchStartScale: 1,
+        isDragging: false,
+        dragLastX: 0,
+        dragLastY: 0,
+      };
+
+      function getOrientedSize(img, rotation) {
+        return rotation % 180 === 0
+          ? { w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }
+          : { w: img.naturalHeight || img.height, h: img.naturalWidth || img.width };
+      }
+
+      function computeCropMetrics(img, scale, rotation, outline) {
+        const size = 256;
+        const pad = outline ? 14 : 0;
+        const drawSize = size - pad * 2;
+        const { w, h } = getOrientedSize(img, rotation);
+        const baseScale = Math.max(drawSize / Math.max(1, w), drawSize / Math.max(1, h));
+        const effScale = baseScale * scale;
+        const scaledW = w * effScale;
+        const scaledH = h * effScale;
+        const maxOffsetX = Math.max(0, (scaledW - drawSize) / 2);
+        const maxOffsetY = Math.max(0, (scaledH - drawSize) / 2);
+        return { size, pad, drawSize, radius: 36, scaledW, scaledH, maxOffsetX, maxOffsetY, effScale };
+      }
+
+      function clampCropOffsets() {
+        if (!cropState.img) return;
+        const m = computeCropMetrics(cropState.img, cropState.scale, cropState.rotation, cropState.outline);
+        cropState.offsetX = Math.max(-m.maxOffsetX, Math.min(m.maxOffsetX, cropState.offsetX));
+        cropState.offsetY = Math.max(-m.maxOffsetY, Math.min(m.maxOffsetY, cropState.offsetY));
+      }
+
+      function drawCroppedToCanvas(canvas, showGrid) {
+        if (!cropState.img) return;
+        const ctx = canvas.getContext('2d');
+        const m = computeCropMetrics(cropState.img, cropState.scale, cropState.rotation, cropState.outline);
+        ctx.clearRect(0, 0, m.size, m.size);
+
+        if (cropState.outline) {
+          ctx.save();
+          roundRectPath(ctx, m.pad - 6, m.pad - 6, m.drawSize + 12, m.drawSize + 12, m.radius + 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.save();
+        roundRectPath(ctx, m.pad, m.pad, m.drawSize, m.drawSize, m.radius);
+        ctx.clip();
+
+        ctx.translate(m.size / 2 + cropState.offsetX, m.size / 2 + cropState.offsetY);
+        ctx.rotate((cropState.rotation * Math.PI) / 180);
+        const origW = cropState.img.naturalWidth || cropState.img.width;
+        const origH = cropState.img.naturalHeight || cropState.img.height;
+        ctx.drawImage(
+          cropState.img,
+          (-origW * m.effScale) / 2,
+          (-origH * m.effScale) / 2,
+          origW * m.effScale,
+          origH * m.effScale,
+        );
+        ctx.restore();
+
+        if (cropState.filter && cropState.filter !== 'none') {
+          applyPixelFilter(ctx, m.pad, m.pad, m.drawSize, m.drawSize, cropState.filter);
+        }
+
+        if (showGrid) {
+          ctx.save();
+          roundRectPath(ctx, m.pad, m.pad, m.drawSize, m.drawSize, m.radius);
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+          ctx.lineWidth = 1;
+          for (let i = 1; i <= 2; i++) {
+            const pos = m.pad + (m.drawSize * i) / 3;
+            ctx.beginPath();
+            ctx.moveTo(pos, m.pad);
+            ctx.lineTo(pos, m.pad + m.drawSize);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(m.pad, pos);
+            ctx.lineTo(m.pad + m.drawSize, pos);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      function applyPixelFilter(ctx, x, y, w, h, mode) {
+        try {
+          const imgData = ctx.getImageData(x, y, w, h);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] === 0) continue;
+            const r = d[i];
+            const g = d[i + 1];
+            const b = d[i + 2];
+            if (mode === 'grayscale') {
+              const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+              d[i] = lum;
+              d[i + 1] = lum;
+              d[i + 2] = lum;
+            } else if (mode === 'sepia') {
+              d[i] = Math.min(255, Math.round(0.393 * r + 0.769 * g + 0.189 * b));
+              d[i + 1] = Math.min(255, Math.round(0.349 * r + 0.686 * g + 0.168 * b));
+              d[i + 2] = Math.min(255, Math.round(0.272 * r + 0.534 * g + 0.131 * b));
+            } else if (mode === 'contrast') {
+              const factor = 1.62;
+              d[i] = Math.max(0, Math.min(255, Math.round((r - 128) * factor + 128)));
+              d[i + 1] = Math.max(0, Math.min(255, Math.round((g - 128) * factor + 128)));
+              d[i + 2] = Math.max(0, Math.min(255, Math.round((b - 128) * factor + 128)));
+            }
+          }
+          ctx.putImageData(imgData, x, y);
+        } catch {
+          // Safe fallback if canvas is tainted
+        }
+      }
+
+      function renderFilterChips() {
+        document.querySelectorAll('#cropFilterRow [data-filter]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.filter === cropState.filter);
+        });
+      }
+
+      function renderCropPreview() {
+        clampCropOffsets();
+        drawCroppedToCanvas($('cropCanvas'), cropState.isDragging);
+        $('cropZoomSlider').value = String(cropState.scale);
+        $('cropZoomVal').textContent = cropState.scale.toFixed(1) + '×';
+        $('cropOutlineToggle').checked = cropState.outline;
+        renderFilterChips();
+        $('cropQueuePill').textContent = (cropState.done + 1) + ' / ' + Math.max(1, cropState.total);
+      }
+
+      function setCropScale(nextScale) {
+        cropState.scale = Math.max(1, Math.min(3.5, Number(nextScale) || 1));
+        renderCropPreview();
+      }
+
+      function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Неподдерживаемый формат изображения'));
+            img.onload = () => resolve(img);
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function closeCropModal() {
+        $('cropModal').classList.remove('open');
+        cropState.queue = [];
+        cropState.img = null;
+        cropState.pointers.clear();
+        cropState.isDragging = false;
+      }
+
+      async function openNextQueuedCrop() {
+        while (cropState.queue.length > 0) {
+          if (draftStickers.length >= MAX_STICKERS) {
+            showToast('Максимум 32 стикера в наборе');
+            closeCropModal();
+            return;
+          }
+          const file = cropState.queue.shift();
+          try {
+            const img = await loadImageFromFile(file);
+            cropState.img = img;
+            cropState.fileName = file.name || 'Фото';
+            cropState.scale = 1;
+            cropState.offsetX = 0;
+            cropState.offsetY = 0;
+            cropState.rotation = 0;
+            cropState.outline = $('outlineToggle').checked;
+            cropState.filter = 'none';
+            cropState.pointers.clear();
+            cropState.isDragging = false;
+            const defaultLabel = $('itemLabel').value.trim() || file.name.replace(/\.[^.]+$/, '').slice(0, 24) || 'Фото';
+            $('cropLabelInput').value = defaultLabel;
+            $('cropSkipBtn').textContent = cropState.queue.length > 0 ? 'Пропустить' : 'Отмена';
+            $('cropModal').classList.add('open');
+            renderCropPreview();
+            return;
+          } catch (err) {
+            showToast(err.message || 'Ошибка обработки фото');
+            cropState.done += 1;
+          }
+        }
+        closeCropModal();
+      }
+
+      function roundRectPath(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function downloadStickerPng(stk) {
+        const size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+
+        const finishDownload = () => {
+          canvas.toBlob((blob) => {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = (stk.label || 'sticker').replace(/[^a-zA-Zа-яА-Я0-9_-]/g, '_') + '.png';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }, 'image/png');
+        };
+
+        if (stk.inlineBase64) {
+          const img = new Image();
+          img.onload = () => {
+            ctx.drawImage(img, 0, 0, size, size);
+            finishDownload();
+          };
+          img.src = 'data:image/png;base64,' + stk.inlineBase64;
+        } else {
+          const g = ctx.createLinearGradient(0, 0, size, size);
+          g.addColorStop(0, hexFromArgbInt(stk.startHex, '#06b6d4'));
+          g.addColorStop(1, hexFromArgbInt(stk.endHex, '#2563eb'));
+          roundRectPath(ctx, 24, 24, size - 48, size - 48, 84);
+          ctx.fillStyle = g;
+          ctx.fill();
+          ctx.font = '230px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(stk.emoji || '✨', size / 2, size / 2 + 12);
+          finishDownload();
+        }
+      }
+
+      function buildStickerTile(stk, opts = {}) {
+        const tile = document.createElement('div');
+        tile.className = 'sticker-tile';
+
+        const art = document.createElement('div');
+        art.className = 'sticker-art';
+
+        if (stk.inlineBase64) {
+          const img = document.createElement('img');
+          img.src = 'data:image/png;base64,' + stk.inlineBase64;
+          img.alt = stk.label || 'Стикер';
+          art.appendChild(img);
+        } else if (stk.imageUrl && /^https?:\/\//i.test(stk.imageUrl)) {
+          const img = document.createElement('img');
+          img.src = stk.imageUrl;
+          img.alt = stk.label || 'Стикер';
+          art.appendChild(img);
+        } else {
+          const c1 = hexFromArgbInt(stk.startHex, '#06b6d4');
+          const c2 = hexFromArgbInt(stk.endHex, '#2563eb');
+          art.style.background = 'linear-gradient(135deg,' + c1 + ',' + c2 + ')';
+          const span = document.createElement('span');
+          span.textContent = stk.emoji || '✨';
+          art.appendChild(span);
+        }
+
+        const label = document.createElement('div');
+        label.className = 'sticker-label';
+        label.textContent = stk.label || stk.emoji || 'Стикер';
+
+        tile.appendChild(art);
+        tile.appendChild(label);
+
+        if (opts.onDownload) {
+          const dl = document.createElement('button');
+          dl.type = 'button';
+          dl.className = 'tile-dl';
+          dl.textContent = '↓';
+          dl.title = 'Скачать PNG';
+          dl.setAttribute('aria-label', 'Скачать стикер PNG');
+          dl.addEventListener('click', opts.onDownload);
+          tile.appendChild(dl);
+        }
+
+        if (opts.onRemove) {
+          const rm = document.createElement('button');
+          rm.type = 'button';
+          rm.className = 'tile-remove';
+          rm.textContent = '×';
+          rm.title = 'Убрать';
+          rm.setAttribute('aria-label', 'Убрать стикер');
+          rm.addEventListener('click', opts.onRemove);
+          tile.appendChild(rm);
+        }
+
+        return tile;
+      }
+
+      function renderGradients() {
+        const host = $('gradientPicker');
+        host.replaceChildren();
+        GRADIENTS.forEach((g, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + (idx === selectedGradient ? ' active' : '');
+          const dot = document.createElement('span');
+          dot.className = 'grad-dot';
+          dot.style.background = 'linear-gradient(135deg,' + g.css[0] + ',' + g.css[1] + ')';
+          const txt = document.createElement('span');
+          txt.textContent = g.name;
+          btn.appendChild(dot);
+          btn.appendChild(txt);
+          btn.addEventListener('click', () => {
+            selectedGradient = idx;
+            renderGradients();
+          });
+          host.appendChild(btn);
+        });
+      }
+
+      function updateSaveState() {
+        $('draftCountPill').textContent = draftStickers.length + ' / ' + MAX_STICKERS;
+        $('savePackBtn').disabled = $('packTitle').value.trim().length === 0 || draftStickers.length === 0;
+      }
+
+      function renderDraft() {
+        const host = $('draftPreview');
+        host.replaceChildren();
+        draftStickers.forEach((stk, idx) => {
+          host.appendChild(buildStickerTile(stk, {
+            onRemove: () => {
+              draftStickers.splice(idx, 1);
+              renderDraft();
+            },
+          }));
+        });
+        updateSaveState();
+      }
+
+      async function sharePack(pack) {
+        const json = toAndroidShareJson(pack);
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: pack.title,
+              text: json,
+            });
+            showToast('Стикерпак отправлен');
+            return;
+          } catch (e) {
+            if (e && e.name === 'AbortError') return;
+          }
+        }
+        try {
+          await navigator.clipboard.writeText(json);
+          showToast('Код стикерпака скопирован — вставьте в Notechat!');
+        } catch {
+          $('importJsonInput').value = json;
+          showToast('Код готов в поле «Обмен»');
+        }
+      }
+
+      function downloadPackJson(pack) {
+        const blob = new Blob([toAndroidShareJson(pack)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = (pack.title || 'sticker_pack').replace(/[^a-zA-Zа-яА-Я0-9_-]/g, '_') + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Файл JSON сохранён');
+      }
+
+      function renderPacks() {
+        const host = $('packsList');
+        host.replaceChildren();
+        $('packsCountPill').textContent = packs.length + (packs.length === 1 ? ' пак' : ' паков');
+
+        if (packs.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-state';
+          empty.textContent = 'Пока нет созданных паков. Добавьте стикеры слева или импортируйте JSON из консоли Notechat.';
+          host.appendChild(empty);
+          return;
+        }
+
+        packs.forEach((pack) => {
+          const card = document.createElement('div');
+          card.className = 'pack-card';
+
+          const head = document.createElement('div');
+          head.className = 'pack-head';
+          const title = document.createElement('div');
+          title.className = 'pack-name';
+          title.textContent = (pack.badgeEmoji || '🎨') + ' ' + pack.title + ' (' + pack.stickers.length + ')';
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-danger icon-btn';
+          delBtn.textContent = '🗑';
+          delBtn.title = 'Удалить стикерпак';
+          delBtn.setAttribute('aria-label', 'Удалить стикерпак ' + pack.title);
+          delBtn.addEventListener('click', () => {
+            packs = packs.filter((p) => p.id !== pack.id);
+            persistPacks();
+            renderPacks();
+            showToast('Стикерпак удалён');
+          });
+          head.appendChild(title);
+          head.appendChild(delBtn);
+
+          const strip = document.createElement('div');
+          strip.className = 'sticker-strip';
+          pack.stickers.forEach((stk, sIdx) => {
+            strip.appendChild(buildStickerTile(stk, {
+              onDownload: () => downloadStickerPng(stk),
+              onRemove: pack.stickers.length > 1 ? () => {
+                pack.stickers.splice(sIdx, 1);
+                persistPacks();
+                renderPacks();
+              } : null,
+            }));
+          });
+
+          const actions = document.createElement('div');
+          actions.className = 'row-wrap';
+
+          const shareBtn = document.createElement('button');
+          shareBtn.type = 'button';
+          shareBtn.className = 'btn-primary grow';
+          shareBtn.textContent = 'Поделиться / Копировать код';
+          shareBtn.addEventListener('click', () => sharePack(pack));
+
+          const jsonBtn = document.createElement('button');
+          jsonBtn.type = 'button';
+          jsonBtn.textContent = 'Скачать .json';
+          jsonBtn.addEventListener('click', () => downloadPackJson(pack));
+
+          actions.appendChild(shareBtn);
+          actions.appendChild(jsonBtn);
+
+          card.appendChild(head);
+          card.appendChild(strip);
+          card.appendChild(actions);
+          host.appendChild(card);
+        });
+      }
+
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+        if (files.length === 0) return;
+        const available = MAX_STICKERS - draftStickers.length;
+        if (available <= 0) {
+          showToast('Максимум 32 стикера в наборе');
+          return;
+        }
+        const slice = files.slice(0, available);
+        if (files.length > available) {
+          showToast('Взяты первые ' + available + ' фото (лимит 32)');
+        }
+        cropState.queue = slice;
+        cropState.total = slice.length;
+        cropState.done = 0;
+        await openNextQueuedCrop();
+      }
+
+      // Pointer pan, pinch-to-zoom & wheel zoom on Crop canvas
+      const cropCanvasEl = $('cropCanvas');
+      function pointerDist(p1, p2) {
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        return Math.hypot(dx, dy);
+      }
+
+      cropCanvasEl.addEventListener('pointerdown', (e) => {
+        if (!cropState.img) return;
+        cropCanvasEl.setPointerCapture(e.pointerId);
+        cropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (cropState.pointers.size === 1) {
+          cropState.isDragging = true;
+          cropState.dragLastX = e.clientX;
+          cropState.dragLastY = e.clientY;
+        } else if (cropState.pointers.size === 2) {
+          const pts = Array.from(cropState.pointers.values());
+          cropState.pinchStartDist = Math.max(10, pointerDist(pts[0], pts[1]));
+          cropState.pinchStartScale = cropState.scale;
+        }
+        renderCropPreview();
+      });
+
+      cropCanvasEl.addEventListener('pointermove', (e) => {
+        if (!cropState.pointers.has(e.pointerId) || !cropState.img) return;
+        const rect = cropCanvasEl.getBoundingClientRect();
+        const pxFactor = 256 / Math.max(1, rect.width);
+        cropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (cropState.pointers.size === 2) {
+          const pts = Array.from(cropState.pointers.values());
+          const dist = pointerDist(pts[0], pts[1]);
+          setCropScale(cropState.pinchStartScale * (dist / cropState.pinchStartDist));
+        } else if (cropState.isDragging) {
+          const dx = (e.clientX - cropState.dragLastX) * pxFactor;
+          const dy = (e.clientY - cropState.dragLastY) * pxFactor;
+          cropState.dragLastX = e.clientX;
+          cropState.dragLastY = e.clientY;
+          cropState.offsetX += dx;
+          cropState.offsetY += dy;
+          renderCropPreview();
+        }
+      });
+
+      function endCropPointer(e) {
+        cropState.pointers.delete(e.pointerId);
+        if (cropState.pointers.size === 1) {
+          const remaining = Array.from(cropState.pointers.values())[0];
+          cropState.dragLastX = remaining.x;
+          cropState.dragLastY = remaining.y;
+          cropState.isDragging = true;
+        } else if (cropState.pointers.size === 0) {
+          cropState.isDragging = false;
+        }
+        renderCropPreview();
+      }
+      cropCanvasEl.addEventListener('pointerup', endCropPointer);
+      cropCanvasEl.addEventListener('pointercancel', endCropPointer);
+
+      cropCanvasEl.addEventListener('wheel', (e) => {
+        if (!cropState.img) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        setCropScale(cropState.scale * factor);
+      }, { passive: false });
+
+      $('cropZoomSlider').addEventListener('input', (e) => setCropScale(e.target.value));
+      $('cropZoomOutBtn').addEventListener('click', () => setCropScale(cropState.scale - 0.2));
+      $('cropZoomInBtn').addEventListener('click', () => setCropScale(cropState.scale + 0.2));
+      $('cropRotateBtn').addEventListener('click', () => {
+        cropState.rotation = (cropState.rotation + 90) % 360;
+        cropState.offsetX = 0;
+        cropState.offsetY = 0;
+        renderCropPreview();
+      });
+      $('cropResetBtn').addEventListener('click', () => {
+        cropState.scale = 1;
+        cropState.offsetX = 0;
+        cropState.offsetY = 0;
+        cropState.rotation = 0;
+        cropState.filter = 'none';
+        renderCropPreview();
+      });
+      document.querySelectorAll('#cropFilterRow [data-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          cropState.filter = btn.dataset.filter || 'none';
+          renderCropPreview();
+        });
+      });
+
+      function setPreviewAnimation(mode) {
+        const cleanMode = mode === 'wobble' || mode === 'pulse' ? mode : 'none';
+        document.body.setAttribute('data-anim', cleanMode);
+        document.querySelectorAll('[data-anim-mode]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.animMode === cleanMode);
+        });
+      }
+      document.querySelectorAll('[data-anim-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => setPreviewAnimation(btn.dataset.animMode));
+      });
+      setPreviewAnimation('none');
+
+      $('cropOutlineToggle').addEventListener('change', (e) => {
+        cropState.outline = e.target.checked;
+        renderCropPreview();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && $('cropModal').classList.contains('open')) {
+          closeCropModal();
+        }
+      });
+      $('cropSkipBtn').addEventListener('click', () => {
+        cropState.done += 1;
+        if (cropState.queue.length > 0) {
+          openNextQueuedCrop();
+        } else {
+          closeCropModal();
+        }
+      });
+      $('cropApplyBtn').addEventListener('click', () => {
+        if (!cropState.img) return;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = 256;
+        outCanvas.height = 256;
+        drawCroppedToCanvas(outCanvas, false);
+        const dataUrl = outCanvas.toDataURL('image/png', 0.88);
+        const b64 = dataUrl.split(',')[1] || '';
+        const label = ($('cropLabelInput').value.trim() || 'Фото').slice(0, 24);
+        draftStickers.push({
+          id: 'cs_' + Date.now() + '_' + draftStickers.length,
+          label,
+          emoji: '🖼️',
+          startHex: GRADIENTS[selectedGradient].start,
+          endHex: GRADIENTS[selectedGradient].end,
+          inlineBase64: b64,
+        });
+        renderDraft();
+        showToast('Стикер «' + label + '» добавлен');
+        cropState.done += 1;
+        if (cropState.queue.length > 0) {
+          openNextQueuedCrop();
+        } else {
+          closeCropModal();
+        }
+      });
+
+      $('packTitle').addEventListener('input', updateSaveState);
+
+      $('addEmojiBtn').addEventListener('click', () => {
+        if (draftStickers.length >= MAX_STICKERS) {
+          showToast('Максимум 32 стикера в наборе');
+          return;
+        }
+        const g = GRADIENTS[selectedGradient];
+        draftStickers.push({
+          id: 'cs_' + Date.now() + '_' + draftStickers.length,
+          label: ($('itemLabel').value.trim() || 'Стикер').slice(0, 24),
+          emoji: ($('itemEmoji').value.trim() || '✨').slice(0, 8),
+          startHex: g.start,
+          endHex: g.end,
+        });
+        renderDraft();
+      });
+
+      $('photoInput').addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      const dz = $('dropzone');
+      ['dragenter', 'dragover'].forEach((evt) => dz.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dz.classList.add('dragover');
+      }));
+      ['dragleave', 'drop'].forEach((evt) => dz.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+      }));
+      dz.addEventListener('drop', (e) => handleFiles(e.dataTransfer?.files));
+
+      $('savePackBtn').addEventListener('click', () => {
+        const title = $('packTitle').value.trim().slice(0, 40);
+        if (!title || draftStickers.length === 0) return;
+        const pack = {
+          id: 'web_' + Date.now(),
+          title,
+          badgeEmoji: ($('packBadge').value.trim() || '🎨').slice(0, 8),
+          createdAtMs: Date.now(),
+          stickers: draftStickers.slice(),
+        };
+        packs.unshift(pack);
+        if (persistPacks()) {
+          $('packTitle').value = '';
+          draftStickers = [];
+          renderDraft();
+          renderPacks();
+          showToast('Стикерпак «' + title + '» сохранён');
+        } else {
+          packs.shift();
+        }
+      });
+
+      $('importBtn').addEventListener('click', () => {
+        try {
+          const imported = parseImportedJson($('importJsonInput').value);
+          packs.unshift(imported);
+          if (persistPacks()) {
+            $('importJsonInput').value = '';
+            renderPacks();
+            showToast('Импортирован «' + imported.title + '»');
+          } else {
+            packs.shift();
+          }
+        } catch (err) {
+          showToast(err.message || 'Неверный код стикерпака');
+        }
+      });
+
+      $('importFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          $('importJsonInput').value = text;
+          $('importBtn').click();
+        } catch {
+          showToast('Не удалось прочитать JSON-файл');
+        }
+        e.target.value = '';
+      });
+
+      // Mobile / iPhone tab switcher
+      function setMobileTab(tab) {
+        document.querySelectorAll('.mobile-tabs button').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.tab === tab);
+        });
+        const isDesktop = window.innerWidth >= 960;
+        if (isDesktop) return;
+        $('paneCreate').classList.toggle('active', tab === 'create');
+        $('paneRight').classList.toggle('active', tab === 'packs' || tab === 'exchange');
+        $('cardPacks').style.display = tab === 'packs' ? 'flex' : 'none';
+        $('cardExchange').style.display = tab === 'exchange' ? 'flex' : 'none';
+      }
+
+      document.querySelectorAll('.mobile-tabs button').forEach((btn) => {
+        btn.addEventListener('click', () => setMobileTab(btn.dataset.tab));
+      });
+      window.addEventListener('resize', () => {
+        if (window.innerWidth >= 960) {
+          $('cardPacks').style.display = 'flex';
+          $('cardExchange').style.display = 'flex';
+        }
+      });
+
+      // Theme toggle
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+      $('themeToggle').addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme');
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const next = cur ? (cur === 'dark' ? 'light' : 'dark') : (prefersDark ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', next);
+        localStorage.setItem(THEME_KEY, next);
+      });
+
+      // Glassmorphism blur intensity slider & weak-phone eco mode
+      const blurSlider = $('glassBlurSlider');
+      const blurValueEl = $('glassBlurValue');
+      const ecoToggle = $('ecoModeToggle');
+      const settingsPanel = $('studioSettingsPanel');
+      const settingsToggleBtn = $('settingsToggle');
+      const settingsCloseBtn = $('settingsCloseBtn');
+
+      function detectLowEndDevice() {
+        const mem = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 8;
+        const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 8;
+        const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        return mem <= 3 || cores <= 4 || reduceMotion;
+      }
+
+      const savedBlurRaw = localStorage.getItem(BLUR_KEY);
+      let currentBlurPx = savedBlurRaw !== null ? Math.max(0, Math.min(40, Number(savedBlurRaw) || 0)) : 22;
+      const savedEcoRaw = localStorage.getItem(ECO_KEY);
+      let ecoModeEnabled = savedEcoRaw !== null ? savedEcoRaw === '1' : detectLowEndDevice();
+
+      function applyGlassAndEcoSettings() {
+        document.body.classList.toggle('eco-mode', ecoModeEnabled);
+        ecoToggle.checked = ecoModeEnabled;
+        blurSlider.value = String(currentBlurPx);
+        blurSlider.disabled = ecoModeEnabled;
+        if (ecoModeEnabled) {
+          document.documentElement.style.setProperty('--glass-blur', '0px');
+          document.documentElement.style.setProperty('--glass-backdrop-blur', '0px');
+          blurValueEl.textContent = 'Эко 0px';
+        } else {
+          document.documentElement.style.setProperty('--glass-blur', currentBlurPx + 'px');
+          document.documentElement.style.setProperty('--glass-backdrop-blur', Math.round(currentBlurPx * 0.55) + 'px');
+          blurValueEl.textContent = currentBlurPx + ' px';
+        }
+      }
+
+      if (blurSlider && ecoToggle && settingsPanel && settingsToggleBtn) {
+        applyGlassAndEcoSettings();
+        blurSlider.addEventListener('input', () => {
+          currentBlurPx = Math.max(0, Math.min(40, Number(blurSlider.value) || 0));
+          localStorage.setItem(BLUR_KEY, String(currentBlurPx));
+          applyGlassAndEcoSettings();
+        });
+        ecoToggle.addEventListener('change', () => {
+          ecoModeEnabled = Boolean(ecoToggle.checked);
+          localStorage.setItem(ECO_KEY, ecoModeEnabled ? '1' : '0');
+          applyGlassAndEcoSettings();
+          showToast(ecoModeEnabled ? 'Эко-режим включён' : 'Эко-режим выключен');
+        });
+        const setSettingsOpen = (open) => {
+          settingsPanel.classList.toggle('open', open);
+          settingsToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+        settingsToggleBtn.addEventListener('click', () => {
+          setSettingsOpen(!settingsPanel.classList.contains('open'));
+        });
+        if (settingsCloseBtn) {
+          settingsCloseBtn.addEventListener('click', () => setSettingsOpen(false));
+        }
+      }
+
+      renderGradients();
+      renderDraft();
+      renderPacks();
+      setMobileTab('create');
+    })();
+  </script>
+</body>
+</html>

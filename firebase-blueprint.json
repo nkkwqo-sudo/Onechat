@@ -1,0 +1,382 @@
+{
+  "entities": {
+    "DirectoryProfile": {
+      "title": "DirectoryProfile",
+      "description": "Public non-PII messenger profile, online status, avatar, and E2EE public key",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "novaId": { "type": "string", "description": "Display Nova ID identifier e.g. ID-1048576" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "username": { "type": "string", "description": "Public unique @handle" },
+        "bio": { "type": "string", "description": "Short bio" },
+        "avatarUrl": { "type": "string", "description": "Uploaded Firebase Storage URL or avatar data URI" },
+        "avatarPreset": { "type": "string", "description": "Built-in avatar preset identifier" },
+        "avatarAnimation": { "type": "string", "enum": ["NONE", "PULSE_GLOW", "NEON_RING", "ORBIT_SPARK", "AURORA_WAVE"] },
+        "bannerPreset": { "type": "string", "description": "Profile banner gradient preset" },
+        "roleBadge": { "type": "string", "description": "Profile specialty or role badge" },
+        "profileLink": { "type": "string", "description": "Optional external website or channel link" },
+        "city": { "type": "string", "description": "Optional user city or location" },
+        "birthday": { "type": "string", "description": "Optional user birthday display string" },
+        "status": { "type": "string", "enum": ["ONLINE", "DND", "INVISIBLE"] },
+        "customStatus": { "type": "string", "description": "Short custom user status text" },
+        "publicKey": { "type": "string", "description": "Base64 EC P-256 public key for E2EE" },
+        "discoverable": { "type": "boolean", "description": "Whether user appears in messenger directory" },
+        "online": { "type": "boolean", "description": "Whether user currently has app open and network connected" },
+        "lastSeenVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "groupInvitePolicy": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last activity" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "novaId", "displayName", "status", "discoverable", "createdAt", "updatedAt"]
+    },
+    "PrivateUserDoc": {
+      "title": "PrivateUserDoc",
+      "description": "Owner-only private profile info, per-chat notification & customization settings, and blocked users",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID" },
+        "docType": { "type": "string", "enum": ["PROFILE", "CHAT_PREF", "BLOCKED_USER"] },
+        "phoneNumber": { "type": "string", "description": "Optional verified phone number PII" },
+        "email": { "type": "string", "description": "Optional email PII" },
+        "chatId": { "type": "string", "description": "Chat ID for per-chat notification and visual preferences" },
+        "targetUserId": { "type": "string", "description": "Target user UID for BLOCKED_USER" },
+        "targetDisplayName": { "type": "string", "description": "Target user display name for BLOCKED_USER" },
+        "muted": { "type": "boolean", "description": "Mute notifications for chat" },
+        "archived": { "type": "boolean", "description": "Move conversation to Archived folder" },
+        "soundEnabled": { "type": "boolean", "description": "Notification sound enabled" },
+        "vibrateEnabled": { "type": "boolean", "description": "Notification vibration enabled" },
+        "wallpaperTheme": { "type": "string", "description": "Per-chat background gradient theme" },
+        "bubbleAccent": { "type": "string", "description": "Per-chat outgoing bubble accent theme" },
+        "bubbleShape": { "type": "string", "description": "Per-chat bubble corner radius style" },
+        "fontScale": { "type": "string", "description": "Per-chat message text size preset" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "docType", "createdAt", "updatedAt"]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "User moderation report reviewed in Protected Console",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "targetName": { "type": "string" },
+        "targetNovaId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] },
+        "resolutionDecision": { "type": "string", "enum": ["PARDONED", "WARNED"], "description": "Moderation verdict: pardon or warning" },
+        "resolutionNote": { "type": "string", "description": "Optional moderation note or warning comment" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterName", "targetUid", "targetName", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Direct chat, group chat, channel, or SpeakAI conversation",
+      "type": "object",
+      "properties": {
+        "chatType": { "type": "string", "enum": ["DIRECT", "GROUP", "CHANNEL", "AI"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "publicRoom": { "type": "boolean" },
+        "username": { "type": "string", "description": "Optional @username handle for groups and channels" },
+        "inviteCode": { "type": "string", "description": "Invite link code for public and private groups and channels" },
+        "avatarPreset": { "type": "string" },
+        "lastMessagePreview": { "type": "string" },
+        "lastMessageSenderName": { "type": "string" },
+        "pinnedMessageId": { "type": "string", "description": "Currently pinned message document ID" },
+        "pinnedMessagePreview": { "type": "string", "description": "Short decrypted or summary preview of pinned message" },
+        "pinnedSenderName": { "type": "string", "description": "Author name of pinned message" },
+        "encryptionAlgorithm": { "type": "string" },
+        "keyFingerprint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatType", "title", "ownerId", "memberUids", "publicRoom", "encryptionAlgorithm", "keyFingerprint", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "E2EE encrypted message, sticker, AI reply, or channel post with reactions and delivery/read status",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderNovaId": { "type": "string" },
+        "senderAvatarUrl": { "type": "string" },
+        "senderAvatarPreset": { "type": "string" },
+        "senderType": { "type": "string", "enum": ["USER", "AI", "SYSTEM"] },
+        "messageType": { "type": "string", "enum": ["TEXT", "STICKER", "VOICE", "IMAGE", "VIDEO", "VIDEO_NOTE", "FILE", "POLL", "GAME", "AI", "POST", "SYSTEM"] },
+        "ciphertext": { "type": "string" },
+        "iv": { "type": "string" },
+        "stickerId": { "type": "string" },
+        "gameId": { "type": "string", "description": "Linked interactive mini-game session ID in /chats/{chatId}/games/{gameId}" },
+        "mediaUrl": { "type": "string", "description": "Firebase Storage download URL of encrypted audio, photo, video, or file" },
+        "mediaIv": { "type": "string", "description": "Base64 AES-GCM IV for encrypted media/file" },
+        "mediaFileName": { "type": "string", "description": "Original attachment filename for media/file messages" },
+        "mediaMimeType": { "type": "string", "description": "MIME type for photo, video, or file attachments" },
+        "mediaDurationMs": { "type": "integer", "description": "Voice or video duration in milliseconds" },
+        "mediaSizeBytes": { "type": "integer", "description": "Encrypted media size in bytes (<= 35 MB / 36700160 bytes)" },
+        "mediaWaveform": { "type": "array", "description": "Normalized 0-100 waveform bars" },
+        "mediaInlineBase64": { "type": "string", "description": "Compact encrypted media fallback when Storage is offline" },
+        "pollQuestion": { "type": "string", "description": "Poll question text for POLL messages" },
+        "pollOptions": { "type": "array", "description": "Ordered poll answer options" },
+        "pollVotes": { "type": "object", "description": "Map of option index string to array of voter UIDs" },
+        "pollMultipleChoice": { "type": "boolean", "description": "Whether voters can select multiple options" },
+        "encrypted": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "publicRoom": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "reactionEmojis": { "type": "array", "description": "Array of active emoji reactions on this message" },
+        "commentCount": { "type": "integer" },
+        "replyToMessageId": { "type": "string", "description": "Referenced message ID for replies/quotes" },
+        "replyToSenderName": { "type": "string", "description": "Display name of the quoted message sender" },
+        "replyToPreview": { "type": "string", "description": "Short preview text of the quoted message" },
+        "forwardedFromName": { "type": "string", "description": "Original sender display name for forwarded messages" },
+        "edited": { "type": "boolean", "description": "True if author edited the message content" },
+        "selfDestructSec": { "type": "integer", "description": "Self-destruct timer duration in seconds for private DIRECT chats (0 = disabled)" },
+        "destructAtMillis": { "type": "integer", "description": "Epoch millis when the message expires after viewing" },
+        "deliveryStatus": { "type": "string", "enum": ["SENT", "DELIVERED", "READ"], "description": "Delivery and read status of the message" },
+        "readBy": { "type": "array", "description": "UIDs of users who have read this message" },
+        "deliveredAt": { "type": "string", "format": "date-time", "description": "Server timestamp when recipient device received the message" },
+        "readAt": { "type": "string", "format": "date-time", "description": "Server timestamp when recipient read the message" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "authorUid", "senderId", "senderName", "senderType", "messageType", "ciphertext", "iv", "encrypted", "memberUids", "publicRoom", "commentCount", "createdAt", "updatedAt"]
+    },
+    "ChannelComment": {
+      "title": "ChannelComment",
+      "description": "Encrypted comment on a channel post",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarUrl": { "type": "string" },
+        "authorAvatarPreset": { "type": "string" },
+        "ciphertext": { "type": "string" },
+        "iv": { "type": "string" },
+        "encrypted": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "publicRoom": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "messageId", "authorUid", "authorName", "ciphertext", "iv", "encrypted", "memberUids", "publicRoom", "createdAt", "updatedAt"]
+    },
+    "UserStatusStory": {
+      "title": "UserStatusStory",
+      "description": "24-hour Telegram/WhatsApp style user status story with views and gradient/photo background",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorNovaId": { "type": "string" },
+        "authorAvatarUrl": { "type": "string" },
+        "authorAvatarPreset": { "type": "string" },
+        "text": { "type": "string" },
+        "emoji": { "type": "string" },
+        "backgroundId": { "type": "string" },
+        "imageInlineBase64": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "viewedBy": { "type": "array" },
+        "active": { "type": "boolean" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "text", "backgroundId", "active", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "NovaCallSession": {
+      "title": "NovaCallSession",
+      "description": "Real-time voice or video call signaling session between two Nova users",
+      "type": "object",
+      "properties": {
+        "callerUid": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerNovaId": { "type": "string" },
+        "callerAvatarUrl": { "type": "string" },
+        "callerAvatarPreset": { "type": "string" },
+        "calleeUid": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "calleeNovaId": { "type": "string" },
+        "calleeAvatarUrl": { "type": "string" },
+        "calleeAvatarPreset": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "ENDED", "DECLINED"] },
+        "groupCall": { "type": "boolean" },
+        "chatId": { "type": "string" },
+        "chatTitle": { "type": "string" },
+        "activeParticipantUids": { "type": "array" },
+        "activeParticipantNames": { "type": "object" },
+        "mutedByUids": { "type": "array" },
+        "videoEnabledByUids": { "type": "array" },
+        "endedByUid": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "sdpOffer": { "type": "string", "description": "WebRTC SDP offer" },
+        "sdpAnswer": { "type": "string", "description": "WebRTC SDP answer" },
+        "offerByUid": { "type": "string", "description": "UID that published SDP offer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerUid", "callerName", "calleeUid", "calleeName", "memberUids", "callType", "status", "createdAt", "updatedAt"]
+    },
+    "ChatInviteLookup": {
+      "title": "ChatInviteLookup",
+      "description": "Direct lookup mapping for group/channel @username and private invite link codes",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "chatType": { "type": "string", "enum": ["GROUP", "CHANNEL"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "publicRoom": { "type": "boolean" },
+        "username": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "avatarPreset": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "chatType", "title", "publicRoom", "ownerId", "createdAt", "updatedAt"]
+    },
+    "NovaCallIceCandidate": {
+      "title": "NovaCallIceCandidate",
+      "description": "WebRTC trickle ICE candidate",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "NovaGroupCallSignal": {
+      "title": "NovaGroupCallSignal",
+      "description": "Directed multi-peer WebRTC mesh SDP/ICE signal for group voice calls",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "signalType": { "type": "string", "enum": ["OFFER", "ANSWER", "ICE"] },
+        "sdp": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "targetUid", "signalType", "sdp", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "AppUpdateInfo": {
+      "title": "AppUpdateInfo",
+      "description": "Public read-only release metadata for Notechat app updates",
+      "type": "object",
+      "properties": {
+        "versionCode": { "type": "integer" },
+        "versionName": { "type": "string" },
+        "title": { "type": "string" },
+        "changelog": { "type": "string" },
+        "releaseUrl": { "type": "string" },
+        "isMandatory": { "type": "boolean" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionCode", "versionName"]
+    },
+    "ChatGameSession": {
+      "title": "ChatGameSession",
+      "description": "Real-time multiplayer or solo challenge mini-game embedded inside a chat room",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "gameType": { "type": "string", "enum": ["TICTACTOE", "CONNECT4", "RPS", "DICE_DUEL", "SCORE_CHALLENGE"] },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "opponentUid": { "type": "string" },
+        "opponentName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "publicRoom": { "type": "boolean" },
+        "turnUid": { "type": "string" },
+        "boardState": { "type": "string" },
+        "playerMoves": { "type": "object" },
+        "playerScores": { "type": "object" },
+        "targetScoreTitle": { "type": "string" },
+        "roundNumber": { "type": "integer" },
+        "winnerUid": { "type": "string" },
+        "resultNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "gameType", "status", "creatorUid", "creatorName", "memberUids", "publicRoom", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryProfile" },
+      "description": "Public messenger profiles and online presence indicators"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateUserDoc" },
+      "description": "Private PII, per-chat notification settings, and blocked users isolated to owner"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "User moderation reports visible in Employee Console"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Chats, groups, channels, and SpeakAI rooms"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages and channel posts with denormalized membership"
+    },
+        "/chats/{chatId}/messages/{messageId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ChannelComment" },
+      "description": "Comments on channel posts"
+    },
+    "/chats/{chatId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/ChatGameSession" },
+      "description": "Live multiplayer and solo-challenge mini-games inside chat rooms"
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "#/entities/UserStatusStory" },
+      "description": "Active 24-hour user status stories"
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/NovaCallSession" },
+      "description": "Real-time audio and video call signaling documents"
+    },
+    "/calls/{callId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/NovaCallIceCandidate" },
+      "description": "WebRTC ICE candidates for call setup"
+    },
+    "/calls/{callId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/NovaGroupCallSignal" },
+      "description": "Directed WebRTC SDP offers, answers, and ICE candidates for group mesh calls"
+    },
+    "/chatInvites/{inviteKey}": {
+      "schema": { "$ref": "#/entities/ChatInviteLookup" },
+      "description": "Exact-key lookup index for group and channel links and usernames"
+    },
+    "/appUpdates/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppUpdateInfo" },
+      "description": "Public read-only Notechat release feed"
+    }
+  }
+}

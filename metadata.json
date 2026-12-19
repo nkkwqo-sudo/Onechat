@@ -1,0 +1,6 @@
+{
+  "name": "Notechat",
+  "description": "Защищённый мессенджер Notechat с чатами в реальном времени, E2E шифрованием, группами, каналами, статусами и кастомными стикерами.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
