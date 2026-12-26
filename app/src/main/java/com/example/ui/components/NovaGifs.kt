@@ -80,7 +80,7 @@ object NovaGifImageLoader {
           .diskCache {
             DiskCache.Builder()
               .directory(File(app.cacheDir, "nova_gif_cache"))
-              .maxSizeBytes(perf.maxGifDiskCacheMb.coerceAtLeast(12L) * 1024L * 1024L)
+              .maxSizeBytes(perf.maxGifDiskCacheMb.coerceAtLeast(4L) * 1024L * 1024L)
               .build()
           }
           .crossfade(false)

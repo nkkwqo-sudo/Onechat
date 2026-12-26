@@ -7,6 +7,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.hardware.camera2.CameraCharacteristics
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -226,16 +230,18 @@ fun ChatCameraCaptureDialog(
   var cameraError by remember { mutableStateOf<String?>(null) }
   var bindRetryNonce by remember { mutableIntStateOf(0) }
 
-  // Requested logical zoom (supports 0.5x even when device lacks hardware ultra-wide)
+  // Requested logical zoom (supports real optical 0.5x ultra-wide camera when available)
   var zoomRatio by remember { mutableFloatStateOf(1f) }
   var minZoomRatio by remember { mutableFloatStateOf(1f) }
   var maxZoomRatio by remember { mutableFloatStateOf(1f) }
+  var activeLensIsDedicatedUltraWide by remember { mutableStateOf(false) }
 
-  val hasHardwareUltraWide = minZoomRatio <= 0.65f
-  val isSimulatedUltraWide = zoomRatio < minZoomRatio - 0.05f && !hasHardwareUltraWide
+  val hasHardwareUltraWide = minZoomRatio <= 0.65f || activeLensIsDedicatedUltraWide
+  val wantsUltraWideLens = zoomRatio <= 0.65f
+  val isSimulatedUltraWide = wantsUltraWideLens && !hasHardwareUltraWide
   val previewDigitalScale by animateFloatAsState(
     targetValue = when {
-      isSimulatedUltraWide -> 0.84f
+      activeLensIsDedicatedUltraWide -> 1f
       zoomRatio > maxZoomRatio + 0.05f -> (zoomRatio / maxZoomRatio.coerceAtLeast(1f)).coerceIn(1f, 2.5f)
       else -> 1f
     },
@@ -574,7 +580,7 @@ fun ChatCameraCaptureDialog(
             }
           }
 
-          LaunchedEffect(useFrontCamera, hasCameraPermission, mode, bindRetryNonce) {
+          LaunchedEffect(useFrontCamera, hasCameraPermission, mode, bindRetryNonce, wantsUltraWideLens) {
             var isBindingActive = true
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             cameraProviderFuture.addListener(
@@ -584,13 +590,20 @@ fun ChatCameraCaptureDialog(
                   val provider = cameraProviderFuture.get()
                   val hasFront = runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false)
                   val hasBack = runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false)
+                  val dedicatedUltraWide = if (!useFrontCamera && wantsUltraWideLens && hasBack) {
+                    findUltraWideBackCameraSelector(provider)
+                  } else {
+                    null
+                  }
                   val selector = when {
                     useFrontCamera && hasFront -> CameraSelector.DEFAULT_FRONT_CAMERA
+                    dedicatedUltraWide != null -> dedicatedUltraWide
                     !useFrontCamera && hasBack -> CameraSelector.DEFAULT_BACK_CAMERA
                     hasFront -> CameraSelector.DEFAULT_FRONT_CAMERA
                     hasBack -> CameraSelector.DEFAULT_BACK_CAMERA
                     else -> throw IllegalStateException("На устройстве не найдена камера")
                   }
+                  activeLensIsDedicatedUltraWide = dedicatedUltraWide != null
                   val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                   }
@@ -642,7 +655,11 @@ fun ChatCameraCaptureDialog(
                   val zs = camera.cameraInfo.zoomState.value
                   minZoomRatio = zs?.minZoomRatio ?: 1f
                   maxZoomRatio = zs?.maxZoomRatio ?: 1f
-                  val targetHwZoom = zoomRatio.coerceIn(minZoomRatio, maxZoomRatio)
+                  val targetHwZoom = when {
+                    dedicatedUltraWide != null -> minZoomRatio
+                    wantsUltraWideLens && minZoomRatio <= 0.65f -> minZoomRatio
+                    else -> zoomRatio.coerceIn(minZoomRatio, maxZoomRatio)
+                  }
                   runCatching { camera.cameraControl.setZoomRatio(targetHwZoom) }
                   cameraError = null
                 }.onFailure { err ->
@@ -690,22 +707,20 @@ fun ChatCameraCaptureDialog(
                 }
               },
           ) {
+            LaunchedEffect(isSimulatedUltraWide) {
+              previewView.scaleType = if (isSimulatedUltraWide) {
+                PreviewView.ScaleType.FIT_CENTER
+              } else {
+                PreviewView.ScaleType.FILL_CENTER
+              }
+            }
             Box(
               modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                   scaleX = previewDigitalScale
                   scaleY = previewDigitalScale
-                }
-                .then(
-                  if (isSimulatedUltraWide) {
-                    Modifier
-                      .clip(RoundedCornerShape(22.dp))
-                      .border(1.dp, NovaCyan.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
-                  } else {
-                    Modifier
-                  },
-                ),
+                },
             ) {
               AndroidView(
                 factory = { previewView },
@@ -713,9 +728,9 @@ fun ChatCameraCaptureDialog(
               )
             }
 
-            // Subtle indicator when 0.5x is emulated digitally
+            // Clean iPhone-style lens badge when 0.5x ultra-wide is active
             AnimatedVisibility(
-              visible = isSimulatedUltraWide,
+              visible = wantsUltraWideLens,
               enter = fadeIn(tween(150)),
               exit = fadeOut(tween(120)),
               modifier = Modifier
@@ -724,14 +739,13 @@ fun ChatCameraCaptureDialog(
                 .padding(top = 64.dp),
             ) {
               Surface(
-                color = Color.Black.copy(alpha = 0.52f),
+                color = Color.Black.copy(alpha = 0.48f),
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, NovaCyan.copy(alpha = 0.48f)),
                 modifier = Modifier.testTag("camera_ultrawide_badge"),
               ) {
                 Text(
-                  text = "0.5× Ширик (цифр.)",
-                  color = NovaCyan,
+                  text = if (hasHardwareUltraWide) "0.5× • 13 мм" else "0.5× • Широкий угол",
+                  color = Color.White,
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.SemiBold,
                   modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -1360,3 +1374,32 @@ private fun CameraModeChip(
     )
   }
 }
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun findUltraWideBackCameraSelector(provider: ProcessCameraProvider): CameraSelector? {
+  return runCatching {
+    val backInfos = provider.availableCameraInfos.mapNotNull { info ->
+      val c2 = runCatching { Camera2CameraInfo.from(info) }.getOrNull() ?: return@mapNotNull null
+      val facing = c2.getCameraCharacteristic(CameraCharacteristics.LENS_FACING)
+      if (facing != CameraCharacteristics.LENS_FACING_BACK) return@mapNotNull null
+      val focals = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+      val minFocal = focals?.minOrNull() ?: return@mapNotNull null
+      Triple(info, c2.cameraId, minFocal)
+    }
+    if (backInfos.size < 2) return@runCatching null
+    val maxFocal = backInfos.maxOf { it.third }
+    val widest = backInfos.minByOrNull { it.third } ?: return@runCatching null
+    if (widest.third <= maxFocal * 0.78f) {
+      CameraSelector.Builder()
+        .addCameraFilter { infos ->
+          infos.filter {
+            runCatching { Camera2CameraInfo.from(it).cameraId }.getOrNull() == widest.second
+          }
+        }
+        .build()
+    } else {
+      null
+    }
+  }.getOrNull()
+}
+

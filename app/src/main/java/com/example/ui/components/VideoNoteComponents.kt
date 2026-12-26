@@ -355,6 +355,24 @@ fun VideoNoteBubbleContent(
   }
 }
 
+private val videoCleanupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+  Thread(runnable, "nova-video-cleanup").apply { isDaemon = true }
+}
+
+/**
+ * Detaches the surface immediately on the caller thread and tears down native
+ * MediaPlayer resources on a background thread so UI/gestures never freeze.
+ */
+fun releaseMediaPlayerAsync(mp: MediaPlayer?) {
+  if (mp == null) return
+  runCatching { mp.setSurface(null) }
+  videoCleanupExecutor.execute {
+    runCatching { if (mp.isPlaying) mp.stop() }
+    runCatching { mp.reset() }
+    runCatching { mp.release() }
+  }
+}
+
 @Composable
 private fun CircularTextureVideoView(
   file: File,
@@ -365,6 +383,8 @@ private fun CircularTextureVideoView(
   onError: () -> Unit,
 ) {
   val playerHolder = remember(file.absolutePath) { mutableStateOf<MediaPlayer?>(null) }
+  val disposedRef = remember(file.absolutePath) { java.util.concurrent.atomic.AtomicBoolean(false) }
+  val perf = LocalNovaPerf.current
 
   LaunchedEffect(isPlaying, playerHolder.value) {
     val mp = playerHolder.value ?: return@LaunchedEffect
@@ -382,7 +402,8 @@ private fun CircularTextureVideoView(
     }
   }
 
-  LaunchedEffect(isPlaying, playerHolder.value) {
+  val pollDelayMs = if (perf.isEcoMode) 220L else 90L
+  LaunchedEffect(isPlaying, playerHolder.value, pollDelayMs) {
     val mp = playerHolder.value ?: return@LaunchedEffect
     while (isPlaying) {
       runCatching {
@@ -390,17 +411,16 @@ private fun CircularTextureVideoView(
         val pos = mp.currentPosition.coerceIn(0, dur)
         onProgress(pos.toFloat() / dur.toFloat())
       }
-      delay(80L)
+      delay(pollDelayMs)
     }
   }
 
   DisposableEffect(file.absolutePath) {
     onDispose {
-      runCatching {
-        playerHolder.value?.stop()
-        playerHolder.value?.release()
-      }
+      disposedRef.set(true)
+      val mp = playerHolder.value
       playerHolder.value = null
+      releaseMediaPlayerAsync(mp)
     }
   }
 
@@ -410,12 +430,17 @@ private fun CircularTextureVideoView(
         val tv = this
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
           override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+            if (disposedRef.get()) return
             runCatching {
               val mp = MediaPlayer().apply {
                 setDataSource(file.absolutePath)
                 setSurface(Surface(st))
                 isLooping = false
                 setOnPreparedListener { prepared ->
+                  if (disposedRef.get() || prepared !== playerHolder.value) {
+                    releaseMediaPlayerAsync(prepared)
+                    return@setOnPreparedListener
+                  }
                   applyCenterCropMatrix(tv, prepared.videoWidth, prepared.videoHeight)
                   val vol = if (isMuted) 0f else 1f
                   prepared.setVolume(vol, vol)
@@ -434,11 +459,10 @@ private fun CircularTextureVideoView(
 
           override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
           override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-            runCatching {
-              playerHolder.value?.stop()
-              playerHolder.value?.release()
-            }
+            disposedRef.set(true)
+            val mp = playerHolder.value
             playerHolder.value = null
+            releaseMediaPlayerAsync(mp)
             return true
           }
 

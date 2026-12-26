@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
@@ -101,6 +102,12 @@ enum class ComposerHubAction(
     contentDescriptionRu = "Мини-игры и дуэли в чате",
     icon = Icons.Filled.SportsEsports,
     testTag = "open_chat_games_hub_button",
+  ),
+  VOICE(
+    shortLabelRu = "Голос",
+    contentDescriptionRu = "Записать и отправить голосовое сообщение",
+    icon = Icons.Filled.Mic,
+    testTag = "chat_voice_record_hub_button",
   ),
 }
 
@@ -223,6 +230,16 @@ fun ComposerFourSquareHubButton(
           actionRotation.animateTo(-18f, tween(85))
           actionRotation.animateTo(16f, tween(95))
           actionRotation.animateTo(0f, spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium))
+        }
+      }
+      ComposerHubAction.VOICE -> {
+        launch {
+          actionScale.animateTo(1.30f, spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMedium))
+          actionScale.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow))
+        }
+        launch {
+          actionBounceY.animateTo(-8f, tween(90, easing = FastOutSlowInEasing))
+          actionBounceY.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium))
         }
       }
     }
@@ -410,6 +427,7 @@ fun ComposerHubActionDock(
             ComposerHubAction.FORMATTING -> NovaCyan
             ComposerHubAction.STICKERS -> Color(0xFFF59E0B)
             ComposerHubAction.GAMES -> Color(0xFF10B981)
+            ComposerHubAction.VOICE -> Color(0xFFEF4444)
           }
 
           val itemInteraction = remember { MutableInteractionSource() }
@@ -417,6 +435,7 @@ fun ComposerHubActionDock(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
+              .weight(1f)
               .heightIn(min = 48.dp)
               .clip(RoundedCornerShape(16.dp))
               .background(
@@ -432,7 +451,7 @@ fun ComposerHubActionDock(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onSelectAction(action)
               }
-              .padding(horizontal = 8.dp, vertical = 6.dp)
+              .padding(horizontal = 4.dp, vertical = 6.dp)
               .testTag(action.testTag),
           ) {
             Box(

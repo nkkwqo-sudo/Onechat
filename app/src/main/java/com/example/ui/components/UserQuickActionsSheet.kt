@@ -250,6 +250,14 @@ fun UserQuickActionsSheet(
         }
       }
 
+      if (user.isListeningVisibleTo(viewerUid = viewerUid, isViewerContact = isViewerContact, viewerSharesLastSeen = viewerSharesLastSeen)) {
+        ProfileListeningCard(
+          title = user.listeningTrackTitle,
+          artist = user.listeningTrackArtist,
+          isSelf = isSelfPreview,
+        )
+      }
+
       if (isBlocked && !isSelfPreview) {
         Surface(
           color = MaterialTheme.colorScheme.errorContainer,

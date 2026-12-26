@@ -47,6 +47,25 @@ import com.example.ui.theme.discordPressScale
 
 val LocalNovaGlassBlurDp = staticCompositionLocalOf { 18f }
 
+enum class NovaGlassNeonColor(val labelRu: String, val hexColor: Long) {
+  ADAPTIVE("Адаптив", 0L),
+  CYBER_CYAN("Неон Циан", 0xFF22D3EEL),
+  NEON_PINK("Неон Пинк", 0xFFEC4899L),
+  ELECTRIC_INDIGO("Ультра", 0xFF818CF8L),
+  EMERALD("Изумруд", 0xFF10B981L),
+  SOLAR_GOLD("Золотой", 0xFFF59E0BL),
+  ;
+
+  companion object {
+    fun fromRaw(raw: String?): NovaGlassNeonColor =
+      entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: ADAPTIVE
+  }
+}
+
+val LocalNovaGlassNeonColor = staticCompositionLocalOf { NovaGlassNeonColor.ADAPTIVE }
+
+val LocalNovaLiquidGlassEnabled = staticCompositionLocalOf { true }
+
 /**
  * Lightweight, GPU-friendly frosted glass aesthetic helpers using semantic Material 3 tokens.
  * Adapts cleanly across light/dark modes, custom MessengerAccentPalette, and weak/ECO devices.
@@ -121,25 +140,161 @@ fun rememberNovaGlassBorder(
   width: Dp = 1.dp,
 ): BorderStroke {
   val isDark = isNovaDarkSurface()
-  val topColor = if (highlighted) {
-    accentColor.copy(alpha = if (isDark) 0.52f else 0.42f)
-  } else {
-    if (isDark) Color.White.copy(alpha = 0.13f) else Color.White.copy(alpha = 0.90f)
+  val perf = LocalNovaPerf.current
+  val neonChoice = LocalNovaGlassNeonColor.current
+  val hasCustomNeon = neonChoice != NovaGlassNeonColor.ADAPTIVE
+  val resolvedNeon = if (hasCustomNeon) Color(neonChoice.hexColor) else accentColor
+
+  val topColor = when {
+    hasCustomNeon && perf.isEcoMode -> resolvedNeon.copy(alpha = 0.42f)
+    hasCustomNeon -> resolvedNeon.copy(alpha = if (isDark) 0.92f else 0.85f)
+    highlighted -> accentColor.copy(alpha = if (isDark) 0.52f else 0.42f)
+    else -> if (isDark) Color.White.copy(alpha = 0.13f) else Color.White.copy(alpha = 0.90f)
   }
-  val bottomColor = if (highlighted) {
-    accentColor.copy(alpha = if (isDark) 0.16f else 0.14f)
-  } else {
-    if (isDark) Color.White.copy(alpha = 0.03f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+  val midColor = when {
+    hasCustomNeon && !perf.isEcoMode -> resolvedNeon.copy(alpha = if (isDark) 0.36f else 0.28f)
+    else -> null
   }
-  return remember(topColor, bottomColor, width) {
+  val bottomColor = when {
+    hasCustomNeon && perf.isEcoMode -> resolvedNeon.copy(alpha = 0.28f)
+    hasCustomNeon -> resolvedNeon.copy(alpha = if (isDark) 0.72f else 0.62f)
+    highlighted -> accentColor.copy(alpha = if (isDark) 0.16f else 0.14f)
+    else -> if (isDark) Color.White.copy(alpha = 0.03f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+  }
+  val finalWidth = when {
+    hasCustomNeon && !perf.isEcoMode -> if (highlighted) 1.7.dp else 1.35.dp
+    else -> width
+  }
+  return remember(topColor, midColor, bottomColor, finalWidth) {
+    val stops = if (midColor != null) {
+      listOf(topColor, midColor, bottomColor)
+    } else {
+      listOf(topColor, bottomColor)
+    }
     BorderStroke(
-      width = width,
+      width = finalWidth,
       brush = Brush.linearGradient(
-        colors = listOf(topColor, bottomColor),
+        colors = stops,
         start = Offset.Zero,
-        end = Offset(0f, 320f),
+        end = Offset(0f, 340f),
       ),
     )
+  }
+}
+
+/**
+ * Returns a clean, Telegram-style translucent glass fill color that keeps background wallpapers
+ * and ambient glows crisply visible underneath without looking milky or muddy.
+ */
+@Composable
+fun telegramGlassFillColor(
+  baseColor: Color = MaterialTheme.colorScheme.surface,
+  darkAlpha: Float = 0.30f,
+  lightAlpha: Float = 0.48f,
+): Color {
+  val isDark = isNovaDarkSurface()
+  val perf = LocalNovaPerf.current
+  if (perf.isEcoMode) return baseColor.copy(alpha = if (isDark) 0.86f else 0.90f)
+  return baseColor.copy(alpha = if (isDark) darkAlpha else lightAlpha)
+}
+
+/**
+ * Razor-thin specular hairline glass rim modeled after Telegram's transparent glass UI:
+ * bright micro-reflection on the top-left corner, crystal-clear sides, and a soft bottom edge.
+ */
+@Composable
+fun rememberLiquidGlassBorder(
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  highlighted: Boolean = false,
+  width: Dp = if (highlighted) 0.85.dp else 0.65.dp,
+): BorderStroke {
+  val isDark = isNovaDarkSurface()
+  val clampedWidth = width.coerceAtMost(if (highlighted) 1.0.dp else 0.8.dp)
+  val topLeftRim = if (highlighted) {
+    Color.White.copy(alpha = if (isDark) 0.36f else 0.92f)
+  } else {
+    Color.White.copy(alpha = if (isDark) 0.24f else 0.82f)
+  }
+  val midEdge = if (highlighted) {
+    accentColor.copy(alpha = if (isDark) 0.20f else 0.16f)
+  } else {
+    Color.White.copy(alpha = if (isDark) 0.06f else 0.22f)
+  }
+  val bottomRightRim = if (highlighted) {
+    accentColor.copy(alpha = if (isDark) 0.34f else 0.26f)
+  } else {
+    if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+  }
+  return remember(topLeftRim, midEdge, bottomRightRim, clampedWidth) {
+    BorderStroke(
+      width = clampedWidth,
+      brush = Brush.linearGradient(
+        colors = listOf(topLeftRim, midEdge, bottomRightRim),
+        start = Offset.Zero,
+        end = Offset(380f, 380f),
+      ),
+    )
+  }
+}
+
+/**
+ * Applies a delicate, crystal-clear optical glass sheen modeled after Telegram's transparent glass:
+ * subtle top-edge refraction fade, razor-sharp inner specular hairline, and whisper-soft bottom edge.
+ * Automatically becomes a no-op when liquid glass is disabled or in eco mode.
+ */
+@Composable
+fun Modifier.novaLiquidGlassSheen(
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  intensity: Float = 1f,
+  enabledOverride: Boolean? = null,
+): Modifier {
+  val liquidEnabled = enabledOverride ?: LocalNovaLiquidGlassEnabled.current
+  val perf = LocalNovaPerf.current
+  if (!liquidEnabled || perf.isEcoMode) return this
+  val isDark = isNovaDarkSurface()
+  val safe = intensity.coerceIn(0.2f, 1.4f)
+  val topGloss = Color.White.copy(alpha = ((if (isDark) 0.07f else 0.34f) * safe).coerceIn(0f, 0.44f))
+  val midClear = Color.White.copy(alpha = ((if (isDark) 0.012f else 0.06f) * safe).coerceIn(0f, 0.12f))
+  val bottomTint = accentColor.copy(alpha = ((if (isDark) 0.03f else 0.035f) * safe).coerceIn(0f, 0.08f))
+  val topLineAlpha = ((if (isDark) 0.20f else 0.68f) * safe.coerceAtMost(1f)).coerceIn(0f, 0.78f)
+  val bottomLineAlpha = ((if (isDark) 0.06f else 0.20f) * safe.coerceAtMost(1f)).coerceIn(0f, 0.26f)
+  return this.drawBehind {
+    // Soft vertical optical fade so the surface reads as clear glass, never milky plastic
+    drawRect(
+      brush = Brush.verticalGradient(
+        0.0f to topGloss,
+        0.42f to midClear,
+        1.0f to bottomTint,
+      ),
+    )
+    // Razor-sharp inner top specular highlight
+    drawLine(
+      brush = Brush.horizontalGradient(
+        colors = listOf(
+          Color.Transparent,
+          Color.White.copy(alpha = topLineAlpha),
+          Color.Transparent,
+        ),
+      ),
+      start = Offset(size.width * 0.06f, 0.9f),
+      end = Offset(size.width * 0.94f, 0.9f),
+      strokeWidth = 0.95f,
+    )
+    // Delicate bottom cool refraction edge
+    if (size.height > 20f) {
+      drawLine(
+        brush = Brush.horizontalGradient(
+          colors = listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = bottomLineAlpha),
+            Color.Transparent,
+          ),
+        ),
+        start = Offset(size.width * 0.12f, size.height - 0.8f),
+        end = Offset(size.width * 0.88f, size.height - 0.8f),
+        strokeWidth = 0.6f,
+      )
+    }
   }
 }
 
@@ -158,14 +313,17 @@ fun NovaGlassCard(
   val effectiveBlurDp = perf.effectiveBlurDp(LocalNovaGlassBlurDp.current)
   val frostFraction = (effectiveBlurDp / 32f).coerceIn(0f, 1f)
   val isDark = isNovaDarkSurface()
+  val neonChoice = LocalNovaGlassNeonColor.current
+  val hasCustomNeon = neonChoice != NovaGlassNeonColor.ADAPTIVE
+  val neonGlowColor = if (hasCustomNeon) Color(neonChoice.hexColor) else accentBorderColor
   val shape = RoundedCornerShape(cornerRadius)
   val baseColor = containerColor ?: if (perf.isEcoMode) {
     if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
   } else if (isDark) {
-    val alpha = (0.94f - frostFraction * 0.28f).coerceIn(0.62f, 0.96f)
+    val alpha = (0.72f - frostFraction * 0.34f).coerceIn(0.32f, 0.78f)
     MaterialTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
   } else {
-    val alpha = (0.97f - frostFraction * 0.26f).coerceIn(0.68f, 0.98f)
+    val alpha = (0.82f - frostFraction * 0.32f).coerceIn(0.46f, 0.86f)
     MaterialTheme.colorScheme.surface.copy(alpha = alpha)
   }
   val animatedContainer = if (perf.isEcoMode) {
@@ -179,14 +337,22 @@ fun NovaGlassCard(
     color
   }
   val sheenAlpha = if (perf.isEcoMode) 0f else {
-    if (isDark) 0.02f + frostFraction * 0.09f else 0.20f + frostFraction * 0.50f
+    if (isDark) 0.02f + frostFraction * 0.055f else 0.14f + frostFraction * 0.28f
   }
-  val sheenTop = Color.White.copy(alpha = sheenAlpha)
-  val sheenBottom = Color.Transparent
+  val sheenTop = if (hasCustomNeon && !perf.isEcoMode) {
+    neonGlowColor.copy(alpha = (if (isDark) 0.10f else 0.07f) + frostFraction * 0.05f)
+  } else {
+    Color.White.copy(alpha = sheenAlpha)
+  }
+  val sheenBottom = if (hasCustomNeon && !perf.isEcoMode) {
+    neonGlowColor.copy(alpha = if (isDark) 0.02f else 0.015f)
+  } else {
+    Color.Transparent
+  }
   val border = rememberNovaGlassBorder(
     accentColor = accentBorderColor,
     highlighted = highlighted,
-    width = if (highlighted) 1.2.dp else 0.9.dp,
+    width = if (highlighted) 0.9.dp else 0.65.dp,
   )
   val interactionSource = remember { MutableInteractionSource() }
   val clickMod = if (onClick != null) {
@@ -215,7 +381,7 @@ fun NovaGlassCard(
     Column(
       modifier = Modifier
         .then(
-          if (sheenAlpha > 0f) {
+          if ((sheenAlpha > 0f || hasCustomNeon) && !perf.isEcoMode) {
             Modifier.background(
               brush = Brush.verticalGradient(
                 colors = listOf(sheenTop, sheenBottom),
@@ -248,17 +414,25 @@ fun NovaGlassIconBadge(
   contentDescription: String? = null,
 ) {
   val isDark = isNovaDarkSurface()
+  val perf = LocalNovaPerf.current
+  val lightweight = perf.isEcoMode || perf.isUltraLowEnd
   Box(
     modifier = Modifier
       .size(size)
       .clip(RoundedCornerShape(12.dp))
-      .background(
-        brush = Brush.linearGradient(
-          colors = listOf(
-            tint.copy(alpha = if (isDark) 0.28f else 0.16f),
-            tint.copy(alpha = if (isDark) 0.12f else 0.08f),
-          ),
-        ),
+      .then(
+        if (lightweight) {
+          Modifier.background(tint.copy(alpha = if (isDark) 0.18f else 0.12f))
+        } else {
+          Modifier.background(
+            brush = Brush.linearGradient(
+              colors = listOf(
+                tint.copy(alpha = if (isDark) 0.28f else 0.16f),
+                tint.copy(alpha = if (isDark) 0.12f else 0.08f),
+              ),
+            ),
+          )
+        },
       )
       .border(
         width = 0.8.dp,

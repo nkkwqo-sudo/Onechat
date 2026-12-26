@@ -69,7 +69,13 @@ class NovaApplication : Application(), ImageLoaderFactory {
       .diskCache {
         DiskCache.Builder()
           .directory(File(cacheDir, "nova_image_cache"))
-          .maxSizeBytes(if (perf.isLowRamDevice) 24L * 1024L * 1024L else 48L * 1024L * 1024L)
+          .maxSizeBytes(
+            when {
+              perf.isUltraLowEnd -> 12L * 1024L * 1024L
+              perf.isLowRamDevice -> 24L * 1024L * 1024L
+              else -> 48L * 1024L * 1024L
+            },
+          )
           .build()
       }
       .crossfade(perf.imageCrossfadeMs)
@@ -91,7 +97,19 @@ class NovaApplication : Application(), ImageLoaderFactory {
       level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
         NovaMediaThumbCache.trimToHalf()
         NovaAvatarBitmapCache.trimToHalf()
-        NovaLocalChatHistoryCache.trimMemoryCache(6)
+        NovaLocalChatHistoryCache.trimMemoryCache(4)
+      }
+      level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+        NovaMediaThumbCache.clear()
+        NovaAvatarBitmapCache.trimToHalf()
+        NovaGifCatalog.clearMemoryIndex()
+        NovaLocalChatHistoryCache.trimMemoryCache(2)
+        runCatching { imageLoader.memoryCache?.clear() }
+      }
+      level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+        NovaMediaThumbCache.trimToHalf()
+        NovaAvatarBitmapCache.trimToHalf()
+        NovaLocalChatHistoryCache.trimMemoryCache(4)
       }
     }
   }

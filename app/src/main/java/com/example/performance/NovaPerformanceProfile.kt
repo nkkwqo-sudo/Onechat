@@ -67,18 +67,24 @@ data class NovaPerfConfig(
   val allowBackdropBlur: Boolean = true,
   val allowInfiniteUiAnimations: Boolean = true,
   val cardShadowElevationDp: Int = 2,
+  val isUltraLowEnd: Boolean = false,
+  val prewarmOnBoot: Boolean = true,
+  val maxAvatarCacheEntries: Int = 56,
+  val maxVisibleMessagesWindow: Int = 180,
 ) {
   val isEcoMode: Boolean
     get() = activeMode == NovaPerfMode.ECO || (activeMode == NovaPerfMode.AUTO && detectedTier == SocTier.ENTRY)
 
   fun effectiveBlurDp(requestedDp: Float): Float {
     val safe = requestedDp.coerceIn(0f, 32f)
-    if (!allowBackdropBlur || isEcoMode) return 0f
+    if (!allowBackdropBlur || isEcoMode || isUltraLowEnd) return 0f
     return safe
   }
 
   val summaryBadgeRu: String
     get() = when {
+      isUltraLowEnd ->
+        "$detectedChipLabel • Ультра-Лайт • RGB565 • $cryptoParallelism поток"
       isEcoMode ->
         "$detectedChipLabel • Эко • RGB565 • $cryptoParallelism потока"
       activeMode == NovaPerfMode.TURBO || (activeMode == NovaPerfMode.AUTO && detectedTier == SocTier.PERFORMANCE) ->
@@ -113,43 +119,58 @@ object NovaPerformanceOptimizer {
   var mediaDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
     private set
 
-  fun resolveConfig(context: Context, mode: NovaPerfMode = NovaPerfMode.AUTO): NovaPerfConfig {
+  fun resolveConfig(
+    context: Context,
+    mode: NovaPerfMode = NovaPerfMode.AUTO,
+    liteModeOverride: Boolean = false,
+  ): NovaPerfConfig {
     val hardware = detectHardwareSnapshot(context)
-    val effectiveTier = when (mode) {
-      NovaPerfMode.AUTO -> hardware.tier
-      NovaPerfMode.ECO -> SocTier.ENTRY
-      NovaPerfMode.BALANCED -> SocTier.MID
-      NovaPerfMode.TURBO -> SocTier.PERFORMANCE
+    val effectiveTier = if (liteModeOverride) {
+      SocTier.ENTRY
+    } else {
+      when (mode) {
+        NovaPerfMode.AUTO -> hardware.tier
+        NovaPerfMode.ECO -> SocTier.ENTRY
+        NovaPerfMode.BALANCED -> SocTier.MID
+        NovaPerfMode.TURBO -> SocTier.PERFORMANCE
+      }
     }
-    val maxCores = hardware.cpuCores.coerceAtLeast(2)
+    val effectiveMode = if (liteModeOverride) NovaPerfMode.ECO else mode
+    val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+    val ultraWeak = liteModeOverride || (!isRobolectric && effectiveTier == SocTier.ENTRY && hardware.isVeryWeakDevice)
+    val maxCores = hardware.cpuCores.coerceAtLeast(1)
     val config = when (effectiveTier) {
       SocTier.ENTRY -> NovaPerfConfig(
         detectedChipLabel = hardware.chipLabel,
-        detectedTier = hardware.tier,
-        activeMode = mode,
+        detectedTier = if (liteModeOverride) SocTier.ENTRY else hardware.tier,
+        activeMode = effectiveMode,
         cpuCores = hardware.cpuCores,
         memoryClassMb = hardware.memoryClassMb,
-        isLowRamDevice = hardware.isLowRam,
+        isLowRamDevice = hardware.isLowRam || liteModeOverride,
         preferRgb565 = true,
-        imageMemoryCachePercent = 0.11,
+        imageMemoryCachePercent = if (ultraWeak) 0.06 else 0.10,
         imageCrossfadeMs = 0,
         enablePulseAnimations = false,
         enableShimmerEffects = false,
-        videoNoteBitrateBps = 720_000,
-        videoNoteFrameRate = 24,
-        cryptoParallelism = 2.coerceAtMost(maxCores),
-        searchChatLimit = 20,
-        firestoreCacheMb = 40L,
-        decryptedMessageCacheSize = 320,
-        maxAvatarDecodePx = 144,
-        wallpaperPatternDetailLevel = 1,
-        maxDiskMediaCacheMb = 96L,
-        maxChatSearchCacheRooms = 8,
-        maxGifDiskCacheMb = 14L,
-        gifPrewarmBatchSize = 6,
+        videoNoteBitrateBps = if (ultraWeak) 450_000 else 720_000,
+        videoNoteFrameRate = if (ultraWeak) 20 else 24,
+        cryptoParallelism = if (ultraWeak && maxCores <= 4) 1 else 2.coerceAtMost(maxCores),
+        searchChatLimit = if (ultraWeak) 8 else 16,
+        firestoreCacheMb = if (ultraWeak) 16L else 40L,
+        decryptedMessageCacheSize = if (ultraWeak) 140 else 260,
+        maxAvatarDecodePx = if (ultraWeak) 96 else 128,
+        wallpaperPatternDetailLevel = if (ultraWeak) 0 else 1,
+        maxDiskMediaCacheMb = if (ultraWeak) 48L else 84L,
+        maxChatSearchCacheRooms = if (ultraWeak) 4 else 8,
+        maxGifDiskCacheMb = if (ultraWeak) 6L else 12L,
+        gifPrewarmBatchSize = if (ultraWeak) 0 else 4,
         allowBackdropBlur = false,
         allowInfiniteUiAnimations = false,
         cardShadowElevationDp = 0,
+        isUltraLowEnd = ultraWeak,
+        prewarmOnBoot = !ultraWeak,
+        maxAvatarCacheEntries = if (ultraWeak) 18 else 28,
+        maxVisibleMessagesWindow = if (ultraWeak) 75 else 115,
       )
       SocTier.MID -> NovaPerfConfig(
         detectedChipLabel = hardware.chipLabel,
@@ -165,7 +186,7 @@ object NovaPerformanceOptimizer {
         enableShimmerEffects = false,
         videoNoteBitrateBps = 950_000,
         videoNoteFrameRate = 30,
-        cryptoParallelism = 4.coerceAtMost(maxCores),
+        cryptoParallelism = 4.coerceAtMost(maxCores.coerceAtLeast(2)),
         searchChatLimit = 30,
         firestoreCacheMb = 64L,
         decryptedMessageCacheSize = 500,
@@ -178,6 +199,10 @@ object NovaPerformanceOptimizer {
         allowBackdropBlur = true,
         allowInfiniteUiAnimations = true,
         cardShadowElevationDp = 1,
+        isUltraLowEnd = false,
+        prewarmOnBoot = true,
+        maxAvatarCacheEntries = 44,
+        maxVisibleMessagesWindow = 200,
       )
       SocTier.PERFORMANCE -> NovaPerfConfig(
         detectedChipLabel = hardware.chipLabel,
@@ -193,7 +218,7 @@ object NovaPerformanceOptimizer {
         enableShimmerEffects = true,
         videoNoteBitrateBps = 1_350_000,
         videoNoteFrameRate = 30,
-        cryptoParallelism = 6.coerceAtMost(maxCores),
+        cryptoParallelism = 6.coerceAtMost(maxCores.coerceAtLeast(2)),
         searchChatLimit = 50,
         firestoreCacheMb = 96L,
         decryptedMessageCacheSize = 800,
@@ -206,6 +231,10 @@ object NovaPerformanceOptimizer {
         allowBackdropBlur = true,
         allowInfiniteUiAnimations = true,
         cardShadowElevationDp = 3,
+        isUltraLowEnd = false,
+        prewarmOnBoot = true,
+        maxAvatarCacheEntries = 64,
+        maxVisibleMessagesWindow = 320,
       )
     }
     applyDispatcherTuning(config, effectiveTier)
@@ -213,11 +242,15 @@ object NovaPerformanceOptimizer {
       memoryClassMb = config.memoryClassMb,
       isLowRam = config.isLowRamDevice,
       preferRgb565 = config.preferRgb565,
+      isUltraLowEnd = config.isUltraLowEnd,
     )
+    NovaAvatarBitmapCache.configureMaxEntries(config.maxAvatarCacheEntries)
     NovaLocalChatHistoryCache.configureMemoryLimit(config.maxChatSearchCacheRooms)
     cachedConfig = config
     return config
   }
+
+  fun isVeryWeakDevice(context: Context): Boolean = detectHardwareSnapshot(context).isVeryWeakDevice
 
   fun current(context: Context): NovaPerfConfig {
     return cachedConfig ?: resolveConfig(context, NovaPerfMode.AUTO)
@@ -269,14 +302,19 @@ object NovaPerformanceOptimizer {
     runCatching { sweepStaleDir(File(appCtx.filesDir, "nova_decrypted_media")) }
 
     val beforeRooms = NovaLocalChatHistoryCache.memoryRoomCount()
-    val targetRooms = (config.maxChatSearchCacheRooms / 2).coerceAtLeast(2)
+    val targetRooms = if (config.isUltraLowEnd) 2 else (config.maxChatSearchCacheRooms / 2).coerceAtLeast(2)
     NovaLocalChatHistoryCache.trimMemoryCache(targetRooms)
     val afterRooms = NovaLocalChatHistoryCache.memoryRoomCount()
-    NovaMediaThumbCache.trimToHalf()
-    NovaAvatarBitmapCache.trimToHalf()
+    if (config.isUltraLowEnd) {
+      NovaMediaThumbCache.clear()
+      NovaAvatarBitmapCache.clear()
+    } else {
+      NovaMediaThumbCache.trimToHalf()
+      NovaAvatarBitmapCache.trimToHalf()
+    }
     freedBytes += NovaGifCatalog.enforceDiskCacheBudget(
       appCtx,
-      config.maxGifDiskCacheMb.coerceAtLeast(12L) * 1024L * 1024L,
+      config.maxGifDiskCacheMb.coerceAtLeast(4L) * 1024L * 1024L,
     )
     NovaGifCatalog.clearMemoryIndex()
 
@@ -295,7 +333,7 @@ object NovaPerformanceOptimizer {
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private fun applyDispatcherTuning(config: NovaPerfConfig, effectiveTier: SocTier) {
-    val maxCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+    val maxCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
     val safeCrypto = config.cryptoParallelism.coerceIn(1, maxCores)
     val safeMedia = when (effectiveTier) {
       SocTier.ENTRY -> 1
@@ -312,6 +350,7 @@ object NovaPerformanceOptimizer {
     val cpuCores: Int,
     val memoryClassMb: Int,
     val isLowRam: Boolean,
+    val isVeryWeakDevice: Boolean,
   )
 
   private fun detectHardwareSnapshot(context: Context): HardwareSnapshot {
@@ -320,8 +359,10 @@ object NovaPerformanceOptimizer {
     val memInfo = ActivityManager.MemoryInfo()
     runCatching { am?.getMemoryInfo(memInfo) }
     val lowTotalRam = memInfo.totalMem in 1L..3_000_000_000L
+    val veryLowTotalRam = memInfo.totalMem in 1L..2_300_000_000L
     val lowRam = (am?.isLowRamDevice ?: false) || lowTotalRam
     val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    val isVeryWeak = (am?.isLowRamDevice == true) || veryLowTotalRam || memClass <= 128 || (cores <= 4 && memClass <= 192)
     val pm = runCatching { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
     val isPowerSave = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
 
@@ -351,6 +392,7 @@ object NovaPerformanceOptimizer {
       cpuCores = cores,
       memoryClassMb = memClass,
       isLowRam = lowRam,
+      isVeryWeakDevice = isVeryWeak,
     )
   }
 

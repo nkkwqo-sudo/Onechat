@@ -25,6 +25,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -45,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -58,8 +61,10 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VisibilityOff
+import com.example.data.model.ChatType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -245,68 +250,93 @@ fun VoiceInteractiveWaveform(
   modifier: Modifier = Modifier,
 ) {
   val perf = LocalNovaPerf.current
-  val pulseTransition = rememberInfiniteTransition(label = "voice_wave_$messageId")
-  val wavePhase by pulseTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = (2.0 * PI).toFloat(),
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 900, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "voice_wave_phase",
-  )
+  val animateWave = isPlaying && perf.enablePulseAnimations
+  val wavePhase = if (animateWave) {
+    val pulseTransition = rememberInfiniteTransition(label = "voice_wave_$messageId")
+    val phase by pulseTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * PI).toFloat(),
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 900, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "voice_wave_phase",
+    )
+    phase
+  } else {
+    0f
+  }
 
-  Row(
+  val clampedProgress = progress.coerceIn(0f, 1f)
+  val dotColor = if (isMine) Color.White else NovaCyan
+
+  androidx.compose.foundation.layout.BoxWithConstraints(
     modifier = modifier
       .fillMaxWidth()
       .height(30.dp)
-      .pointerInput(messageId, isActive) {
+      .pointerInput(messageId) {
         detectTapGestures { offset ->
           val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
           onSeekPlayback(frac)
         }
       }
-      .pointerInput(messageId, isActive) {
+      .pointerInput(messageId) {
         detectHorizontalDragGestures { change, _ ->
-          if (isActive) {
-            change.consume()
-            val frac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-            onSeekPlayback(frac)
-          }
+          change.consume()
+          val frac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+          onSeekPlayback(frac)
         }
       }
       .testTag("voice_waveform_$messageId"),
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
-    verticalAlignment = Alignment.CenterVertically,
+    contentAlignment = Alignment.CenterStart,
   ) {
-    val activeIdx = (progress * bars.size).toInt().coerceIn(0, (bars.size - 1).coerceAtLeast(0))
-    bars.forEachIndexed { idx, amp ->
-      val barFraction = idx.toFloat() / bars.size.coerceAtLeast(1).toFloat()
-      val filled = barFraction <= progress
-      val waveBoost = if (isPlaying && perf.enablePulseAnimations) {
-        val dist = kotlin.math.abs(idx - activeIdx)
-        val proximity = if (dist <= 3) 1.25f else 0.7f
-        (1f + 0.28f * proximity * sin(wavePhase + idx * 0.55f)).coerceIn(0.65f, 1.38f)
-      } else {
-        1f
+    val activeIdx = (clampedProgress * bars.size).toInt().coerceIn(0, (bars.size - 1).coerceAtLeast(0))
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      bars.forEachIndexed { idx, amp ->
+        val barFraction = idx.toFloat() / bars.size.coerceAtLeast(1).toFloat()
+        val filled = barFraction <= clampedProgress
+        val waveBoost = if (animateWave) {
+          val dist = kotlin.math.abs(idx - activeIdx)
+          val proximity = if (dist <= 3) 1.25f else 0.7f
+          (1f + 0.28f * proximity * sin(wavePhase + idx * 0.55f)).coerceIn(0.65f, 1.38f)
+        } else {
+          1f
+        }
+        val isPlayheadBar = isPlaying && idx == activeIdx
+        val targetHeightDp = ((amp.coerceIn(14, 100) / 100f) * 26f * waveBoost).coerceIn(4f, 28f)
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .height(targetHeightDp.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(
+              when {
+                isPlayheadBar && isMine -> Color.White
+                isPlayheadBar -> NovaCyan
+                filled && isMine -> Color.White
+                filled -> MaterialTheme.colorScheme.primary
+                isMine -> Color.White.copy(alpha = 0.36f)
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+              },
+            ),
+        )
       }
-      val isPlayheadBar = isPlaying && idx == activeIdx
-      val targetHeightDp = ((amp.coerceIn(14, 100) / 100f) * 26f * waveBoost).coerceIn(4f, 29f)
+    }
+
+    if (isActive || clampedProgress > 0f) {
+      val dotSize = 10.dp
+      val travelWidth = (maxWidth - dotSize).coerceAtLeast(0.dp)
       Box(
         modifier = Modifier
-          .weight(1f)
-          .height(targetHeightDp.dp)
-          .clip(RoundedCornerShape(3.dp))
-          .background(
-            when {
-              isPlayheadBar && isMine -> Color.White
-              isPlayheadBar -> NovaCyan
-              filled && isMine -> Color.White
-              filled -> MaterialTheme.colorScheme.primary
-              isMine -> Color.White.copy(alpha = 0.36f)
-              else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
-            },
-          ),
+          .align(Alignment.CenterStart)
+          .padding(start = travelWidth * clampedProgress)
+          .size(dotSize)
+          .clip(androidx.compose.foundation.shape.CircleShape)
+          .background(dotColor),
       )
     }
   }
@@ -961,6 +991,60 @@ fun PollResultsSheet(
   }
 }
 
+data class PollQuickTemplate(
+  val id: String,
+  val labelRu: String,
+  val question: String,
+  val options: List<String>,
+  val allowMultiple: Boolean = false,
+  val isAnonymous: Boolean = false,
+  val scope: PollTemplateScope = PollTemplateScope.ALL,
+  val quizCorrectIndex: Int = -1,
+  val quizExplanation: String = "",
+  val isCustom: Boolean = false,
+)
+
+val DefaultPollQuickTemplates: List<PollQuickTemplate> = listOf(
+  PollQuickTemplate(
+    id = "meeting",
+    labelRu = "Встреча",
+    question = "Когда удобнее встретиться?",
+    options = listOf("Сегодня вечером", "Завтра днём", "На выходных", "Онлайн в звонке"),
+    allowMultiple = true,
+    scope = PollTemplateScope.GROUP,
+  ),
+  PollQuickTemplate(
+    id = "food",
+    labelRu = "Еда",
+    question = "Что закажем поесть?",
+    options = listOf("Пицца", "Суши / роллы", "Бургеры", "Домашняя кухня"),
+    allowMultiple = true,
+    scope = PollTemplateScope.GROUP,
+  ),
+  PollQuickTemplate(
+    id = "yes_no",
+    labelRu = "Да / Нет",
+    question = "Поддерживаете идею?",
+    options = listOf("Да, за!", "Нет", "Нужно обсудить"),
+    scope = PollTemplateScope.ALL,
+  ),
+  PollQuickTemplate(
+    id = "movie",
+    labelRu = "Кино",
+    question = "Какой жанр посмотрим?",
+    options = listOf("Комедия", "Фантастика", "Триллер", "Документалка"),
+    scope = PollTemplateScope.GROUP,
+  ),
+  PollQuickTemplate(
+    id = "rating",
+    labelRu = "Оценка 1–5",
+    question = "Как оцениваете результат?",
+    options = listOf("5 — Отлично", "4 — Хорошо", "3 — Нормально", "2 — Слабо", "1 — Плохо"),
+    isAnonymous = true,
+    scope = PollTemplateScope.CHANNEL,
+  ),
+)
+
 @Composable
 fun CreatePollDialog(
   onDismiss: () -> Unit,
@@ -972,14 +1056,41 @@ fun CreatePollDialog(
     quizCorrectIndex: Int,
     quizExplanation: String,
   ) -> Unit,
+  chatType: ChatType = ChatType.DIRECT,
+  initialTemplate: PollQuickTemplate? = null,
+  customTemplates: List<PollQuickTemplate> = emptyList(),
+  onSaveCustomTemplate: ((PollQuickTemplate) -> Unit)? = null,
 ) {
-  var question by remember { mutableStateOf("") }
-  var allowMultiple by remember { mutableStateOf(false) }
-  var isAnonymous by remember { mutableStateOf(false) }
-  var isQuizMode by remember { mutableStateOf(false) }
-  var quizCorrectRawIndex by remember { mutableIntStateOf(0) }
-  var quizExplanation by remember { mutableStateOf("") }
-  val options = remember { mutableStateListOf("", "") }
+  var selectedTemplateScope by remember(chatType) {
+    mutableStateOf(defaultPollTemplateScopeFor(chatType))
+  }
+  var question by remember(initialTemplate?.id) { mutableStateOf(initialTemplate?.question.orEmpty()) }
+  var allowMultiple by remember(initialTemplate?.id) { mutableStateOf(initialTemplate?.allowMultiple ?: false) }
+  var isAnonymous by remember(initialTemplate?.id) { mutableStateOf(initialTemplate?.isAnonymous ?: false) }
+  var isQuizMode by remember(initialTemplate?.id) {
+    mutableStateOf((initialTemplate?.quizCorrectIndex ?: -1) >= 0)
+  }
+  var quizCorrectRawIndex by remember(initialTemplate?.id) {
+    mutableIntStateOf((initialTemplate?.quizCorrectIndex ?: 0).coerceAtLeast(0))
+  }
+  var quizExplanation by remember(initialTemplate?.id) {
+    mutableStateOf(initialTemplate?.quizExplanation.orEmpty())
+  }
+  var savedTemplateFeedback by remember { mutableStateOf(false) }
+  val options = remember(initialTemplate?.id) {
+    mutableStateListOf<String>().apply {
+      val seed = initialTemplate?.options.orEmpty()
+      if (seed.size >= 2) {
+        addAll(seed.take(10))
+      } else {
+        add("")
+        add("")
+      }
+    }
+  }
+  val visibleTemplates = remember(selectedTemplateScope, customTemplates) {
+    pollTemplatesForScope(selectedTemplateScope, customTemplates)
+  }
 
   val nonBlankIndexed = options.mapIndexedNotNull { idx, raw ->
     val trimmed = raw.trim()
@@ -1022,6 +1133,75 @@ fun CreatePollDialog(
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = when (chatType) {
+              ChatType.GROUP -> "Шаблоны для группы"
+              ChatType.CHANNEL -> "Шаблоны для канала"
+              else -> "Быстрые шаблоны"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("poll_template_scope_row"),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          val scopeChoices = buildList {
+            add(PollTemplateScope.GROUP)
+            add(PollTemplateScope.CHANNEL)
+            if (customTemplates.isNotEmpty()) add(PollTemplateScope.CUSTOM)
+            add(PollTemplateScope.ALL)
+          }
+          scopeChoices.forEach { scope ->
+            FilterChip(
+              selected = selectedTemplateScope == scope,
+              onClick = { selectedTemplateScope = scope },
+              label = { Text(scope.labelRu, maxLines = 1) },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("poll_scope_${scope.name}"),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("poll_templates_row"),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          visibleTemplates.forEach { tpl ->
+            FilterChip(
+              selected = question == tpl.question,
+              onClick = {
+                question = tpl.question
+                options.clear()
+                options.addAll(tpl.options)
+                allowMultiple = tpl.allowMultiple
+                isAnonymous = tpl.isAnonymous
+                isQuizMode = tpl.quizCorrectIndex >= 0
+                quizCorrectRawIndex = tpl.quizCorrectIndex.coerceAtLeast(0)
+                quizExplanation = tpl.quizExplanation
+                savedTemplateFeedback = false
+              },
+              label = { Text(tpl.labelRu, maxLines = 1) },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("poll_template_${tpl.id}"),
+            )
+          }
+        }
+
         OutlinedTextField(
           value = question,
           onValueChange = { question = it.take(240) },
@@ -1186,6 +1366,43 @@ fun CreatePollDialog(
               .fillMaxWidth()
               .testTag("poll_quiz_explanation_input"),
           )
+        }
+
+        if (onSaveCustomTemplate != null) {
+          TextButton(
+            onClick = {
+              val trimmedQuestion = question.trim()
+              if (trimmedQuestion.isNotEmpty() && validOptions.size >= 2) {
+                onSaveCustomTemplate(
+                  PollQuickTemplate(
+                    id = "custom_${System.currentTimeMillis()}",
+                    labelRu = trimmedQuestion.take(18),
+                    question = trimmedQuestion,
+                    options = validOptions.take(10),
+                    allowMultiple = allowMultiple && !isQuizMode,
+                    isAnonymous = isAnonymous,
+                    scope = defaultPollTemplateScopeFor(chatType),
+                    quizCorrectIndex = if (isQuizMode) resolvedQuizIndex else -1,
+                    quizExplanation = if (isQuizMode) quizExplanation.trim() else "",
+                    isCustom = true,
+                  ),
+                )
+                savedTemplateFeedback = true
+              }
+            },
+            enabled = canCreate,
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("poll_save_template_button"),
+          ) {
+            Icon(
+              imageVector = if (savedTemplateFeedback) Icons.Filled.CheckCircle else Icons.Filled.BookmarkAdd,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (savedTemplateFeedback) "Шаблон сохранён" else "Сохранить как шаблон")
+          }
         }
       }
     },

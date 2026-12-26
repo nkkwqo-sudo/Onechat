@@ -1960,10 +1960,12 @@ class NovaSecurityAndModelsTest {
     assertEquals(0f, VoicePlayerManager.clampSeekFraction(-0.4f), 0.0001f)
     assertEquals(1f, VoicePlayerManager.clampSeekFraction(1.6f), 0.0001f)
     assertEquals(0f, VoicePlayerManager.clampSeekFraction(Float.NaN), 0.0001f)
-    assertEquals(1.5f, VoicePlayerManager.nextPlaybackSpeed(1.0f), 0.001f)
+    assertEquals(1.25f, VoicePlayerManager.nextPlaybackSpeed(1.0f), 0.001f)
+    assertEquals(1.5f, VoicePlayerManager.nextPlaybackSpeed(1.25f), 0.001f)
     assertEquals(2.0f, VoicePlayerManager.nextPlaybackSpeed(1.5f), 0.001f)
     assertEquals(1.0f, VoicePlayerManager.nextPlaybackSpeed(2.0f), 0.001f)
     assertEquals("1x", VoicePlayerManager.formatSpeedLabel(1.0f))
+    assertEquals("1.25x", VoicePlayerManager.formatSpeedLabel(1.25f))
     assertEquals("1.5x", VoicePlayerManager.formatSpeedLabel(1.5f))
     assertEquals("2x", VoicePlayerManager.formatSpeedLabel(2.0f))
 

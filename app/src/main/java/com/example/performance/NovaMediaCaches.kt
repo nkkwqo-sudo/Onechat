@@ -30,9 +30,15 @@ object NovaMediaThumbCache {
     }
   }
 
-  fun configure(memoryClassMb: Int, isLowRam: Boolean, preferRgb565: Boolean) {
-    preferRgb565Thumbs = preferRgb565 || isLowRam
+  fun configure(
+    memoryClassMb: Int,
+    isLowRam: Boolean,
+    preferRgb565: Boolean,
+    isUltraLowEnd: Boolean = false,
+  ) {
+    preferRgb565Thumbs = preferRgb565 || isLowRam || isUltraLowEnd
     val targetKb = when {
+      isUltraLowEnd || memoryClassMb <= 128 -> 3 * 1024
       isLowRam || memoryClassMb <= 192 -> 6 * 1024
       memoryClassMb >= 384 -> 28 * 1024
       else -> 14 * 1024

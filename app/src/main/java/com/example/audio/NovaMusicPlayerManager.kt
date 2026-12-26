@@ -202,7 +202,8 @@ class NovaMusicPlayerManager(
         errorMessage = null,
       )
       startProgressTicker(resolvedTrack.id, totalDuration)
-      rampVolumeIn(mp, durationMs = 220L)
+      val fadeMs = if (cur.crossfadeSeconds > 0) cur.crossfadeSeconds * 1000L else 220L
+      rampVolumeIn(mp, durationMs = fadeMs)
       syncForegroundService()
     } catch (e: Exception) {
       Log.w(TAG, "Failed to play music track ${track.title}: ${e.message}", e)
@@ -358,8 +359,29 @@ class NovaMusicPlayerManager(
   }
 
   fun setEqPreset(preset: MusicEqPreset) {
-    _state.value = _state.value.copy(eqPreset = preset)
+    val presetBands = when (preset) {
+      MusicEqPreset.BALANCED -> listOf(0f, 0f, 0f, 0f, 0f)
+      MusicEqPreset.BASS_BOOST -> listOf(0.55f, 0.35f, -0.08f, 0.05f, 0.15f)
+      MusicEqPreset.VOCAL_CLEAR -> listOf(-0.2f, 0.1f, 0.45f, 0.3f, 0.2f)
+      MusicEqPreset.NIGHT_CLUB -> listOf(0.45f, 0.25f, 0.08f, 0.3f, 0.45f)
+      MusicEqPreset.ACOUSTIC -> listOf(0.2f, 0.15f, 0.25f, 0.2f, 0.28f)
+      MusicEqPreset.CUSTOM -> _state.value.customEqBands
+    }
+    _state.value = _state.value.copy(eqPreset = preset, customEqBands = presetBands)
     mediaPlayer?.let { attachAndApplyEqualizer(it, preset) }
+  }
+
+  fun setCustomEqBand(bandIndex: Int, normalizedLevel: Float) {
+    val current = _state.value.customEqBands.toMutableList()
+    while (current.size < 5) current.add(0f)
+    if (bandIndex !in 0..4) return
+    current[bandIndex] = normalizedLevel.coerceIn(-1f, 1f)
+    _state.value = _state.value.copy(eqPreset = MusicEqPreset.CUSTOM, customEqBands = current)
+    mediaPlayer?.let { attachAndApplyEqualizer(it, MusicEqPreset.CUSTOM) }
+  }
+
+  fun setCrossfadeSeconds(seconds: Int) {
+    _state.value = _state.value.copy(crossfadeSeconds = seconds.coerceIn(0, 8))
   }
 
   fun setSleepTimerMinutes(minutes: Int?) {
@@ -688,12 +710,23 @@ class NovaMusicPlayerManager(
       val range = eq.bandLevelRange
       val minLvl = range.getOrNull(0)?.toInt() ?: -1500
       val maxLvl = range.getOrNull(1)?.toInt() ?: 1500
+      val customBands = _state.value.customEqBands
+      if (preset == MusicEqPreset.CUSTOM) {
+        for (b in 0 until bandCount) {
+          val mappedIdx = if (bandCount == 1) 0 else (b * (customBands.size - 1) / (bandCount - 1)).coerceIn(0, customBands.lastIndex)
+          val normalized = customBands.getOrElse(mappedIdx) { 0f }.coerceIn(-1f, 1f)
+          val target = if (normalized >= 0f) (normalized * maxLvl).toInt() else (normalized * -minLvl).toInt()
+          eq.setBandLevel(b.toShort(), target.coerceIn(minLvl, maxLvl).toShort())
+        }
+        return@runCatching
+      }
       val (bassOffset, midOffset, trebleOffset) = when (preset) {
         MusicEqPreset.BALANCED -> Triple(0, 0, 0)
         MusicEqPreset.BASS_BOOST -> Triple(650, -100, 180)
         MusicEqPreset.VOCAL_CLEAR -> Triple(-200, 520, 260)
         MusicEqPreset.NIGHT_CLUB -> Triple(520, 120, 540)
         MusicEqPreset.ACOUSTIC -> Triple(220, 280, 320)
+        MusicEqPreset.CUSTOM -> Triple(0, 0, 0)
       }
       for (b in 0 until bandCount) {
         val target = when {

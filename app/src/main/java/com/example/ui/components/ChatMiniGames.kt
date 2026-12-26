@@ -128,13 +128,36 @@ object ChatGameEngine {
     }
   }
 
+  const val NIM_INITIAL_STATE = "3,5,7"
+
   fun initialBoardState(type: ChatGameType, soloGameId: String = ""): String = when (type) {
     ChatGameType.TICTACTOE -> TICTACTOE_EMPTY
     ChatGameType.CONNECT4 -> CONNECT4_EMPTY
     ChatGameType.RPS -> "PICK"
     ChatGameType.DICE_DUEL -> "ROLL"
+    ChatGameType.NIM -> NIM_INITIAL_STATE
     ChatGameType.SCORE_CHALLENGE -> soloGameId.ifBlank { NovaMiniGame.G2048.name }
   }
+
+  fun parseNimRows(board: String): List<Int> {
+    val parts = board.split(",").mapNotNull { it.trim().toIntOrNull() }
+    if (parts.size != 3) return listOf(3, 5, 7)
+    return parts.map { it.coerceIn(0, 9) }
+  }
+
+  fun formatNimState(rows: List<Int>): String =
+    rows.take(3).joinToString(",") { it.coerceIn(0, 9).toString() }
+
+  fun applyNimMove(board: String, rowIndex: Int, takeCount: Int): String? {
+    val rows = parseNimRows(board).toMutableList()
+    if (rowIndex !in 0..2) return null
+    val available = rows[rowIndex]
+    if (takeCount !in 1..3 || takeCount > available) return null
+    rows[rowIndex] = available - takeCount
+    return formatNimState(rows)
+  }
+
+  fun isNimFinished(board: String): Boolean = parseNimRows(board).all { it == 0 }
 
   fun normalizeTicTacToeBoard(board: String): String =
     board.padEnd(9, '.').take(9)
@@ -239,6 +262,7 @@ fun ChatGameMessageCard(
   onPlayConnect4: (String, Int) -> Unit,
   onPlayRps: (String, ChatGameEngine.RpsChoice) -> Unit,
   onRollDiceDuel: (String) -> Unit,
+  onPlayNimMove: (String, Int, Int) -> Unit = { _, _, _ -> },
   onRematch: (ChatGameSession) -> Unit,
   onOpenSoloGameForChallenge: (NovaMiniGame, Int) -> Unit,
   onOpenFullBoard: (ChatGameSession) -> Unit,
@@ -417,6 +441,20 @@ fun ChatGameMessageCard(
               onRoll = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onRollDiceDuel(session.id)
+              },
+            )
+          }
+
+          ChatGameType.NIM -> {
+            val canAct = status != ChatGameStatus.FINISHED && isUsersTurnOrSolo(session, currentUserId)
+            NimInteractiveBoard(
+              gameId = session.id,
+              boardState = session.boardState,
+              enabled = canAct,
+              compact = true,
+              onTakeSticks = { rowIdx, count ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onPlayNimMove(session.id, rowIdx, count)
               },
             )
           }
@@ -907,6 +945,7 @@ fun ChatGameFullBoardDialog(
   onPlayConnect4: (String, Int) -> Unit,
   onPlayRps: (String, ChatGameEngine.RpsChoice) -> Unit,
   onRollDiceDuel: (String) -> Unit,
+  onPlayNimMove: (String, Int, Int) -> Unit = { _, _, _ -> },
   onRematch: (ChatGameSession) -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
@@ -1017,6 +1056,19 @@ fun ChatGameFullBoardDialog(
               onRoll = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onRollDiceDuel(session.id)
+              },
+            )
+          }
+
+          ChatGameType.NIM -> {
+            NimInteractiveBoard(
+              gameId = session.id,
+              boardState = session.boardState,
+              enabled = canAct,
+              compact = false,
+              onTakeSticks = { rowIdx, count ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onPlayNimMove(session.id, rowIdx, count)
               },
             )
           }
@@ -1177,6 +1229,7 @@ fun ChatMiniGamesHubSheet(
       ChatGameType.CONNECT4,
       ChatGameType.RPS,
       ChatGameType.DICE_DUEL,
+      ChatGameType.NIM,
     )
   }
 
@@ -1493,5 +1546,125 @@ private fun statusTint(session: ChatGameSession?, currentUserId: String): Color 
     ChatGameStatus.WAITING -> Color(0xFFF59E0B)
     ChatGameStatus.ACTIVE -> if (session.turnUid == currentUserId) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant
     ChatGameStatus.FINISHED -> if (session.winnerUid == currentUserId) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+  }
+}
+
+@Composable
+fun NimInteractiveBoard(
+  gameId: String,
+  boardState: String,
+  enabled: Boolean,
+  compact: Boolean,
+  onTakeSticks: (rowIndex: Int, count: Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val rows = remember(boardState) { ChatGameEngine.parseNimRows(boardState) }
+  var selectedRow by remember(gameId, boardState) {
+    mutableIntStateOf(rows.indexOfFirst { it > 0 }.coerceAtLeast(0))
+  }
+  val safeSelected = if (rows.getOrElse(selectedRow) { 0 } > 0) {
+    selectedRow
+  } else {
+    rows.indexOfFirst { it > 0 }.coerceAtLeast(0)
+  }
+  val available = rows.getOrElse(safeSelected) { 0 }
+  val allEmpty = rows.all { it == 0 }
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+  ) {
+    Text(
+      text = if (allEmpty) "Все палочки разобраны!" else "Выберите ряд и заберите 1–3 палочки. Побеждает последний ход.",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    rows.forEachIndexed { rowIdx, count ->
+      val isSelected = rowIdx == safeSelected && count > 0 && enabled
+      Surface(
+        color = when {
+          isSelected -> NovaCyan.copy(alpha = 0.16f)
+          count == 0 -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f)
+          else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+        },
+        shape = RoundedCornerShape(12.dp),
+        border = if (isSelected) BorderStroke(1.5.dp, NovaCyan) else null,
+        onClick = { if (enabled && count > 0) selectedRow = rowIdx },
+        enabled = enabled && count > 0,
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .testTag("nim_row_${gameId}_$rowIdx"),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = "Ряд ${rowIdx + 1}",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isSelected) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (count == 0) {
+              Text(
+                text = "пусто",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+              )
+            } else {
+              repeat(count) {
+                Box(
+                  modifier = Modifier
+                    .width(if (compact) 7.dp else 10.dp)
+                    .height(if (compact) 22.dp else 30.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isSelected) NovaCyan else MaterialTheme.colorScheme.primary),
+                )
+              }
+            }
+          }
+          Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
+
+    if (enabled && available > 0) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        val maxTake = minOf(3, available)
+        for (take in 1..maxTake) {
+          FilledTonalButton(
+            onClick = { onTakeSticks(safeSelected, take) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("nim_take_${gameId}_$take"),
+          ) {
+            Text(
+              text = "−$take",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
   }
 }

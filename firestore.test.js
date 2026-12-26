@@ -2308,8 +2308,519 @@ test("Chat mini-games: member create/join/move/finish with terminal lock, outsid
       updatedAt: new Date(Date.now() - 500),
     })
   );
+
+  // 5. NIM game creation and move update succeed
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("game_room_1").collection("games").doc("nim_1").set({
+      chatId: "game_room_1",
+      gameType: "NIM",
+      status: "WAITING",
+      creatorUid: ALICE_UID,
+      creatorName: "Алиса",
+      opponentUid: "",
+      opponentName: "",
+      memberUids: [ALICE_UID, BOB_UID],
+      publicRoom: false,
+      turnUid: ALICE_UID,
+      boardState: "3,5,7",
+      roundNumber: 1,
+      winnerUid: "",
+      resultNote: "",
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("chats").doc("game_room_1").collection("games").doc("nim_1").update({
+      opponentUid: BOB_UID,
+      opponentName: "Боб",
+      status: "ACTIVE",
+      turnUid: ALICE_UID,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("game_room_1").collection("games").doc("nim_1").update({
+      boardState: "1,5,7",
+      turnUid: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 });
 
+test("Public Video Channels & Public Videos/Shorts: regular users can watch, react, subscribe; spoofing/hijack blocked", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const t0 = new Date(Date.now() - 5000);
 
+  // 1. Alice creates a public VideoChannel
+  await assertSucceeds(
+    aliceDb.collection("videoChannels").doc("ch_alice_1").set({
+      title: "Канал Алисы",
+      handle: "@alice_live",
+      avatarEmoji: "🎬",
+      description: "Короткие влоги и видео для друзей",
+      ownerUid: ALICE_UID,
+      linkedChatId: "",
+      subscriberUids: [ALICE_UID],
+      publicChannel: true,
+      verified: false,
+      accentStartArgb: 0xFF0EA5E9,
+      accentEndArgb: 0xFF6366F1,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
 
+  // Verified flag spoofing on channel create is denied
+  await assertFails(
+    bobDb.collection("videoChannels").doc("ch_bob_fake").set({
+      title: "Fake Verified",
+      handle: "@fake",
+      avatarEmoji: "⚠️",
+      description: "",
+      ownerUid: BOB_UID,
+      subscriberUids: [],
+      publicChannel: true,
+      verified: true,
+      accentStartArgb: 0xFF0EA5E9,
+      accentEndArgb: 0xFF6366F1,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
 
+  // 2. Alice publishes a public Short and a public Regular video
+  await assertSucceeds(
+    aliceDb.collection("publicVideos").doc("vid_short_1").set({
+      title: "Закат над городом",
+      description: "Короткий клип для всей ленты",
+      author: "Канал Алисы",
+      authorUid: ALICE_UID,
+      category: "Приключения",
+      kind: "SHORT",
+      mediaUrl: "https://firebasestorage.googleapis.com/v0/b/demo/o/short1.mp4",
+      durationSec: 18,
+      channelId: "ch_alice_1",
+      channelTitle: "Канал Алисы",
+      channelHandle: "@alice_live",
+      channelAvatarEmoji: "🎬",
+      channelVerified: false,
+      visibility: "PUBLIC",
+      accentStartArgb: 0xFFEC4899,
+      accentEndArgb: 0xFF8B5CF6,
+      likedBy: [],
+      dislikedBy: [],
+      viewCount: 0,
+      viewedBy: [],
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+
+  // Unauthenticated reads are rejected
+  await assertFails(
+    anonDb.collection("publicVideos").where("visibility", "==", "PUBLIC").get()
+  );
+
+  // 3. Ordinary user Bob can list and read public channels and public videos
+  await assertSucceeds(
+    bobDb.collection("videoChannels").where("publicChannel", "==", true).get()
+  );
+  await assertSucceeds(
+    bobDb.collection("publicVideos").where("visibility", "==", "PUBLIC").get()
+  );
+
+  // 4. Bob subscribes to Alice's channel (only his own uid added)
+  await assertSucceeds(
+    bobDb.collection("videoChannels").doc("ch_alice_1").update({
+      subscriberUids: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Bob cannot inject Charlie or rename Alice's channel
+  await assertFails(
+    bobDb.collection("videoChannels").doc("ch_alice_1").update({
+      subscriberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("videoChannels").doc("ch_alice_1").update({
+      title: "Hijacked",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 5. Bob likes Alice's video, then switches to dislike; cannot like+dislike together or edit title
+  await assertSucceeds(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      likedBy: [BOB_UID],
+      dislikedBy: [],
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      likedBy: [],
+      dislikedBy: [BOB_UID],
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      likedBy: [BOB_UID],
+      dislikedBy: [BOB_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      title: "Hacked Title",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_short_1").delete()
+  );
+
+  // 5b. Bob records a single view (+1); duplicate or inflated viewCount (+2) or spoofed viewer is rejected
+  await assertSucceeds(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      viewedBy: [BOB_UID],
+      viewCount: 1,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      viewedBy: [BOB_UID],
+      viewCount: 2,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_short_1").update({
+      viewedBy: [BOB_UID, CHARLIE_UID],
+      viewCount: 3,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  // 6. Owner Alice can delete her video
+  await assertSucceeds(
+    aliceDb.collection("publicVideos").doc("vid_short_1").delete()
+  );
+});
+
+test("Custom sticker pack cloud backups strictly isolated to owner with schema validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const pastTime = new Date(Date.now() - 2000);
+  const futureTime = new Date(Date.now() + 60_000);
+
+  const validMeta = {
+    userId: ALICE_UID,
+    kind: "MANIFEST",
+    packIds: ["custom_1"],
+    packCount: 1,
+    favoritesJson: "[]",
+    autoSyncEnabled: true,
+    schemaVersion: 1,
+    updatedAt: pastTime,
+  };
+  const validPack = {
+    userId: ALICE_UID,
+    kind: "PACK",
+    packId: "custom_1",
+    packJson: JSON.stringify({ id: "custom_1", title: "Мемы", stickers: [] }),
+    updatedAt: pastTime,
+  };
+
+  // Unauthenticated cannot read or write
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("sticker_backups").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set(validMeta)
+  );
+
+  // Alice can create/update/read/list her manifest and pack docs
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set(validMeta)
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("pack_custom_1").set(validPack)
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").get()
+  );
+
+  // Bob cannot read, list, write, or delete Alice's backups
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("sticker_backups").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("pack_custom_1").set({
+      ...validPack,
+      userId: BOB_UID,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("pack_custom_1").delete()
+  );
+
+  // Schema enforcement: ghost fields, mismatched kind, future timestamp, invalid packCount rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set({
+      ...validMeta,
+      extraField: "bad",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set({
+      ...validMeta,
+      kind: "PACK",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set({
+      ...validMeta,
+      updatedAt: futureTime,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").set({
+      ...validMeta,
+      packCount: 99,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("pack_bad").set({
+      ...validPack,
+      kind: "MANIFEST",
+    })
+  );
+
+  // Owner Alice can delete pack doc and manifest
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("pack_custom_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sticker_backups").doc("meta").delete()
+  );
+});
+
+test("Public video comments and creator replies enforce auth, anti-spoofing, like toggle, and moderation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const pastTime = new Date(Date.now() - 2000);
+
+  // Alice creates a public video
+  await assertSucceeds(
+    aliceDb.collection("publicVideos").doc("vid_comments_1").set({
+      title: "Обзор Notechat",
+      description: "Демо",
+      author: "Алиса",
+      authorUid: ALICE_UID,
+      category: "Музыка",
+      kind: "SHORT",
+      mediaUrl: "https://example.com/demo.mp4",
+      durationSec: 25,
+      channelId: "ch_alice_1",
+      channelTitle: "Канал Алисы",
+      channelHandle: "@alice_live",
+      channelAvatarEmoji: "🎬",
+      channelVerified: false,
+      visibility: "PUBLIC",
+      accentStartArgb: 4278629844,
+      accentEndArgb: 4280639211,
+      likedBy: [],
+      dislikedBy: [],
+      viewCount: 0,
+      viewedBy: [],
+      createdAt: pastTime,
+      updatedAt: pastTime,
+    })
+  );
+
+  const bobComment = {
+    videoId: "vid_comments_1",
+    authorUid: BOB_UID,
+    authorName: "Боб",
+    authorAvatarEmoji: "😎",
+    text: "Крутой ролик!",
+    isCreatorReply: false,
+    likedBy: [],
+    createdAt: pastTime,
+    updatedAt: pastTime,
+  };
+
+  // Unauthenticated cannot read or post comments
+  await assertFails(
+    unauthDb.collection("publicVideos").doc("vid_comments_1").collection("comments").get()
+  );
+  await assertFails(
+    unauthDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").set(bobComment)
+  );
+
+  // Bob cannot spoof isCreatorReply = true
+  await assertFails(
+    bobDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c_spoof").set({
+      ...bobComment,
+      isCreatorReply: true,
+    })
+  );
+
+  // Bob posts a valid comment
+  await assertSucceeds(
+    bobDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").set(bobComment)
+  );
+
+  // Video author Alice posts a creator reply referencing c1
+  await assertSucceeds(
+    aliceDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c2").set({
+      videoId: "vid_comments_1",
+      authorUid: ALICE_UID,
+      authorName: "Алиса",
+      authorAvatarEmoji: "🎬",
+      text: "Спасибо за отзыв!",
+      parentCommentId: "c1",
+      isCreatorReply: true,
+      likedBy: [],
+      createdAt: pastTime,
+      updatedAt: pastTime,
+    })
+  );
+
+  // Charlie can read comments and toggle his own like
+  await assertSucceeds(
+    charlieDb.collection("publicVideos").doc("vid_comments_1").collection("comments").get()
+  );
+  await assertSucceeds(
+    charlieDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").update({
+      likedBy: [CHARLIE_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Charlie cannot edit Bob's text or delete Bob's comment
+  await assertFails(
+    charlieDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").update({
+      text: "Hijacked",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    charlieDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").delete()
+  );
+
+  // Video owner Alice can moderate/delete Bob's comment
+  await assertSucceeds(
+    aliceDb.collection("publicVideos").doc("vid_comments_1").collection("comments").doc("c1").delete()
+  );
+});
+
+test("Public Sticker Market packs enforce auth, schema, like toggle, unique download count, and ownership", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const pastTime = new Date(Date.now() - 2000);
+
+  const validMarketPack = {
+    title: "Lottie Космос",
+    description: "Векторные стикеры Notechat",
+    badgeEmoji: "🚀",
+    category: "Анимация",
+    tags: ["lottie", "космос"],
+    authorUid: ALICE_UID,
+    authorName: "Алиса",
+    authorNovaId: "ID-1001001",
+    packJson: JSON.stringify({ title: "Lottie Космос", stickers: [{ id: "l1", emoji: "🚀" }] }),
+    stickerCount: 1,
+    hasLottie: true,
+    hasAnimated: true,
+    visibility: "PUBLIC",
+    downloadCount: 0,
+    downloadedBy: [],
+    likedBy: [],
+    createdAt: pastTime,
+    updatedAt: pastTime,
+  };
+
+  // Unauthenticated access denied
+  await assertFails(
+    unauthDb.collection("publicStickerPacks").where("visibility", "==", "PUBLIC").get()
+  );
+  await assertFails(
+    unauthDb.collection("publicStickerPacks").doc("sp_unauth").set(validMarketPack)
+  );
+
+  // Author spoofing denied
+  await assertFails(
+    bobDb.collection("publicStickerPacks").doc("sp_spoof").set(validMarketPack)
+  );
+
+  // Valid create by Alice succeeds
+  await assertSucceeds(
+    aliceDb.collection("publicStickerPacks").doc("sp_alice_1").set(validMarketPack)
+  );
+
+  // Bob can query PUBLIC packs
+  await assertSucceeds(
+    bobDb.collection("publicStickerPacks").where("visibility", "==", "PUBLIC").get()
+  );
+
+  // Bob toggles his own like and increments download count once
+  await assertSucceeds(
+    bobDb.collection("publicStickerPacks").doc("sp_alice_1").update({
+      likedBy: [BOB_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("publicStickerPacks").doc("sp_alice_1").update({
+      downloadedBy: [BOB_UID],
+      downloadCount: 1,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Bob cannot tamper with downloadCount arbitrarily or edit Alice's pack metadata or delete it
+  await assertFails(
+    bobDb.collection("publicStickerPacks").doc("sp_alice_1").update({
+      downloadedBy: [BOB_UID],
+      downloadCount: 999,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicStickerPacks").doc("sp_alice_1").update({
+      title: "Hijacked",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicStickerPacks").doc("sp_alice_1").delete()
+  );
+
+  // Owner Alice can update description and delete her published pack
+  await assertSucceeds(
+    aliceDb.collection("publicStickerPacks").doc("sp_alice_1").update({
+      description: "Обновлённое описание",
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("publicStickerPacks").doc("sp_alice_1").delete()
+  );
+});

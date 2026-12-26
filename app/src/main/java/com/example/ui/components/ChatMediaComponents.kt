@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +72,10 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,8 +104,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -136,6 +146,7 @@ fun MediaAttachmentPickerSheetContent(
   onPickVideo: () -> Unit,
   onPickFile: () -> Unit,
   onCreatePoll: (() -> Unit)? = null,
+  onOpenPollTemplates: (() -> Unit)? = null,
   encryptMessagesEnabled: Boolean = false,
   onOpenCamera: (() -> Unit)? = null,
   onPickFromLocalStorage: (() -> Unit)? = null,
@@ -229,6 +240,16 @@ fun MediaAttachmentPickerSheetContent(
         onClick = onCreatePoll,
       )
     }
+    if (onOpenPollTemplates != null) {
+      MediaPickerOptionRow(
+        icon = Icons.Filled.Poll,
+        title = "Шаблоны опросов",
+        subtitle = "Готовые сценарии для групп и каналов в один тап",
+        accent = NovaCyan,
+        testTag = "attach_poll_templates_option",
+        onClick = onOpenPollTemplates,
+      )
+    }
     Spacer(modifier = Modifier.height(12.dp))
   }
 }
@@ -293,6 +314,7 @@ fun MediaMessageBubbleContent(
   isMusicPlaying: Boolean = false,
   musicProgressFraction: Float = 0f,
   onPlayAudioAttachment: ((DecryptedMessage) -> Unit)? = null,
+  imageOverlayFooter: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
 ) {
   val msg = message.raw
   val kind = MessageType.fromRaw(msg.messageType)
@@ -317,102 +339,98 @@ fun MediaMessageBubbleContent(
           .onFailure { loadFailed = true }
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-          modifier = Modifier
-            .widthIn(min = 190.dp, max = 250.dp)
-            .height(176.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-              if (isMine) Color.Black.copy(alpha = 0.2f)
-              else MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            .combinedClickable(
-              enabled = localImageFile != null || onLongPress != null,
-              onClick = { localImageFile?.let { onOpenImagePreview(it, fileName) } },
-              onLongClick = onLongPress,
-            )
-            .testTag("media_image_card_${msg.id}"),
-          contentAlignment = Alignment.Center,
-        ) {
-          val imgFile = localImageFile
-          val context = LocalContext.current
-          if (imgFile != null) {
-            AsyncImage(
-              model = imgFile,
-              imageLoader = NovaGifImageLoader.get(context),
-              contentDescription = if (msg.isGifMessage) "GIF: $fileName" else "Фотография: $fileName",
-              contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize(),
-            )
-            if (msg.isGifMessage) {
-              Surface(
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                  .align(Alignment.TopStart)
-                  .padding(8.dp)
-                  .testTag("gif_badge_${msg.id}"),
-              ) {
-                Text(
-                  text = "GIF",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = NovaCyan,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-              }
-            }
-          } else if (loadFailed) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Icon(
-                Icons.Filled.Image,
-                contentDescription = null,
-                tint = textColor.copy(alpha = 0.7f),
-                modifier = Modifier.size(34.dp),
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = "Фото недоступно",
-                style = MaterialTheme.typography.labelSmall,
-                color = textColor.copy(alpha = 0.8f),
-              )
-            }
-          } else {
-            CircularProgressIndicator(
-              modifier = Modifier.size(28.dp),
-              strokeWidth = 2.5.dp,
-              color = if (isMine) Color.White else NovaCyan,
-            )
-          }
-        }
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.widthIn(min = 190.dp, max = 250.dp),
-        ) {
-          Text(
-            text = "$fileName${if (sizeLabel.isNotBlank()) " • $sizeLabel" else ""}",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isMine) Color.White.copy(alpha = 0.85f) else textColor.copy(alpha = 0.8f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+      Box(
+        modifier = Modifier
+          .widthIn(min = 200.dp, max = 264.dp)
+          .height(if (msg.isGifMessage) 196.dp else 210.dp)
+          .clip(RoundedCornerShape(16.dp))
+          .background(
+            if (isMine) Color.Black.copy(alpha = 0.22f)
+            else MaterialTheme.colorScheme.surfaceContainerHighest,
           )
+          .combinedClickable(
+            enabled = localImageFile != null || onLongPress != null,
+            onClick = { localImageFile?.let { onOpenImagePreview(it, fileName) } },
+            onLongClick = onLongPress,
+          )
+          .testTag("media_image_card_${msg.id}"),
+        contentAlignment = Alignment.Center,
+      ) {
+        val imgFile = localImageFile
+        val context = LocalContext.current
+        if (imgFile != null) {
+          AsyncImage(
+            model = imgFile,
+            imageLoader = NovaGifImageLoader.get(context),
+            contentDescription = if (msg.isGifMessage) "GIF: $fileName" else "Фотография: $fileName",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+          if (msg.isGifMessage) {
+            Surface(
+              color = Color.Black.copy(alpha = 0.58f),
+              shape = RoundedCornerShape(50),
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .testTag("gif_badge_${msg.id}"),
+            ) {
+              Text(
+                text = "GIF",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
           if (onDownloadMedia != null) {
             IconButton(
               onClick = { onDownloadMedia(message) },
-              modifier = Modifier.size(28.dp).testTag("download_media_${msg.id}"),
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(2.dp)
+                .testTag("download_media_${msg.id}"),
             ) {
-              Icon(
-                imageVector = Icons.Filled.Download,
-                contentDescription = "Скачать изображение",
-                tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-              )
+              Surface(
+                color = Color.Black.copy(alpha = 0.48f),
+                shape = CircleShape,
+                modifier = Modifier.size(30.dp),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = "Скачать изображение",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
             }
           }
+        } else if (loadFailed) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+              Icons.Filled.Image,
+              contentDescription = null,
+              tint = textColor.copy(alpha = 0.7f),
+              modifier = Modifier.size(34.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Фото недоступно",
+              style = MaterialTheme.typography.labelSmall,
+              color = textColor.copy(alpha = 0.8f),
+            )
+          }
+        } else {
+          CircularProgressIndicator(
+            modifier = Modifier.size(28.dp),
+            strokeWidth = 2.5.dp,
+            color = if (isMine) Color.White else NovaCyan,
+          )
         }
+        imageOverlayFooter?.invoke(this)
       }
     }
 
@@ -854,9 +872,31 @@ fun FullScreenImagePreviewDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    var zoomScale by remember(file.absolutePath) { mutableFloatStateOf(1f) }
+    var panOffset by remember(file.absolutePath) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun clampOffset(offset: Offset, scale: Float): Offset {
+      if (scale <= 1.01f || containerSize.width == 0 || containerSize.height == 0) return Offset.Zero
+      val maxX = (containerSize.width * (scale - 1f)) / 2f
+      val maxY = (containerSize.height * (scale - 1f)) / 2f
+      return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY),
+      )
+    }
+
+    fun applyScale(nextScale: Float) {
+      val clamped = nextScale.coerceIn(1f, 5f)
+      zoomScale = clamped
+      panOffset = clampOffset(panOffset, clamped)
+    }
+
     Surface(
-      color = Color.Black.copy(alpha = 0.94f),
-      modifier = Modifier.fillMaxSize(),
+      color = Color.Black.copy(alpha = 0.96f),
+      modifier = Modifier
+        .fillMaxSize()
+        .testTag("fullscreen_image_preview_dialog"),
     ) {
       Column(
         modifier = Modifier
@@ -892,7 +932,29 @@ fun FullScreenImagePreviewDialog(
         Box(
           modifier = Modifier
             .weight(1f)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .clipToBounds()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(file.absolutePath) {
+              detectTapGestures(
+                onDoubleTap = {
+                  if (zoomScale > 1.2f) applyScale(1f) else applyScale(2.5f)
+                },
+              )
+            }
+            .pointerInput(file.absolutePath) {
+              detectTransformGestures { _, pan, zoom, _ ->
+                val nextScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                val nextOffset = if (nextScale > 1.01f) {
+                  clampOffset(panOffset + pan, nextScale)
+                } else {
+                  Offset.Zero
+                }
+                zoomScale = nextScale
+                panOffset = nextOffset
+              }
+            }
+            .testTag("photo_preview_zoom_canvas"),
           contentAlignment = Alignment.Center,
         ) {
           val previewContext = LocalContext.current
@@ -901,8 +963,64 @@ fun FullScreenImagePreviewDialog(
             imageLoader = NovaGifImageLoader.get(previewContext),
             contentDescription = title,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                scaleX = zoomScale
+                scaleY = zoomScale
+                translationX = panOffset.x
+                translationY = panOffset.y
+              },
           )
+
+          Surface(
+            color = Color.Black.copy(alpha = 0.56f),
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+            modifier = Modifier
+              .align(Alignment.BottomCenter)
+              .padding(bottom = 12.dp)
+              .testTag("photo_zoom_controls"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              modifier = Modifier.padding(horizontal = 4.dp),
+            ) {
+              IconButton(
+                onClick = { applyScale(zoomScale - 0.5f) },
+                enabled = zoomScale > 1.01f,
+                modifier = Modifier.testTag("photo_zoom_out_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Remove,
+                  contentDescription = "Отдалить фото",
+                  tint = if (zoomScale > 1.01f) Color.White else Color.White.copy(alpha = 0.35f),
+                )
+              }
+              TextButton(
+                onClick = { applyScale(1f) },
+                modifier = Modifier.testTag("photo_zoom_reset_button"),
+              ) {
+                Text(
+                  text = "${(zoomScale * 100).toInt()}%",
+                  color = Color.White,
+                  style = MaterialTheme.typography.labelLarge,
+                )
+              }
+              IconButton(
+                onClick = { applyScale(zoomScale + 0.5f) },
+                enabled = zoomScale < 4.99f,
+                modifier = Modifier.testTag("photo_zoom_in_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Add,
+                  contentDescription = "Приблизить фото",
+                  tint = if (zoomScale < 4.99f) Color.White else Color.White.copy(alpha = 0.35f),
+                )
+              }
+            }
+          }
         }
       }
     }
@@ -948,6 +1066,7 @@ fun FullScreenVideoStreamDialog(
   onDismiss: () -> Unit,
   onOpenExternal: (() -> Unit)? = null,
   onDownload: (() -> Unit)? = null,
+  onOpenComments: (() -> Unit)? = null,
 ) {
   FullScreenVideoPlayerContent(
     sourcePathOrUrl = mediaUrlOrPath,
@@ -956,6 +1075,7 @@ fun FullScreenVideoStreamDialog(
     onDismiss = onDismiss,
     onOpenExternal = onOpenExternal,
     onDownload = onDownload,
+    onOpenComments = onOpenComments,
   )
 }
 
@@ -967,6 +1087,7 @@ private fun FullScreenVideoPlayerContent(
   onDismiss: () -> Unit,
   onOpenExternal: (() -> Unit)?,
   onDownload: (() -> Unit)?,
+  onOpenComments: (() -> Unit)? = null,
 ) {
   var retryKey by remember(sourcePathOrUrl) { mutableIntStateOf(0) }
   var isPlaying by remember(sourcePathOrUrl, retryKey) { mutableStateOf(true) }
@@ -1052,14 +1173,33 @@ private fun FullScreenVideoPlayerContent(
     }
   }
 
-  LaunchedEffect(isPlaying, isPrepared, mediaPlayer, isUserSeeking) {
+  val disposedRef = remember(sourcePathOrUrl, retryKey) { java.util.concurrent.atomic.AtomicBoolean(false) }
+  val perf = com.example.performance.LocalNovaPerf.current
+  val pollMs = if (perf.isEcoMode) 280L else 150L
+
+  LaunchedEffect(isPlaying, isPrepared, mediaPlayer, isUserSeeking, pollMs) {
     val mp = mediaPlayer ?: return@LaunchedEffect
     while (isPrepared && isPlaying && !isUserSeeking) {
       runCatching {
         currentPosMs = mp.currentPosition.toLong().coerceAtLeast(0L)
         if (durationMs <= 0L) durationMs = mp.duration.toLong().coerceAtLeast(0L)
       }
-      delay(150L)
+      delay(pollMs)
+    }
+  }
+
+  // Watchdog against stalled network streams so loading never hangs indefinitely
+  LaunchedEffect(sourcePathOrUrl, retryKey, isPrepared, playerError) {
+    if (!isPrepared && playerError == null) {
+      delay(12_000L)
+      if (!isPrepared && playerError == null && !disposedRef.get()) {
+        val stalled = mediaPlayer
+        mediaPlayer = null
+        releaseMediaPlayerAsync(stalled)
+        isBuffering = false
+        playerError = "Слишком долгая загрузка видео. Проверьте соединение или повторите."
+        controlsVisible = true
+      }
     }
   }
 
@@ -1081,12 +1221,11 @@ private fun FullScreenVideoPlayerContent(
 
   DisposableEffect(sourcePathOrUrl, retryKey) {
     onDispose {
-      runCatching {
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
-      }
+      disposedRef.set(true)
+      val mp = mediaPlayer
       mediaPlayer = null
       textureViewRef = null
+      releaseMediaPlayerAsync(mp)
     }
   }
 
@@ -1167,11 +1306,13 @@ private fun FullScreenVideoPlayerContent(
                 textureViewRef = tv
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                   override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                    if (disposedRef.get()) return
                     runCatching {
                       val mp = MediaPlayer().apply {
                         setDataSource(sourcePathOrUrl)
                         setSurface(Surface(st))
                         setLooping(isLooping)
+                        setScreenOnWhilePlaying(true)
                         setOnInfoListener { _, what, _ ->
                           when (what) {
                             MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
@@ -1181,6 +1322,10 @@ private fun FullScreenVideoPlayerContent(
                           false
                         }
                         setOnPreparedListener { prepared ->
+                          if (disposedRef.get() || prepared !== mediaPlayer) {
+                            releaseMediaPlayerAsync(prepared)
+                            return@setOnPreparedListener
+                          }
                           if (isCenterCrop) {
                             applyCenterCropMatrix(tv, prepared.videoWidth, prepared.videoHeight)
                           } else {
@@ -1234,11 +1379,10 @@ private fun FullScreenVideoPlayerContent(
                   }
 
                   override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                    runCatching {
-                      mediaPlayer?.stop()
-                      mediaPlayer?.release()
-                    }
+                    disposedRef.set(true)
+                    val mp = mediaPlayer
                     mediaPlayer = null
+                    releaseMediaPlayerAsync(mp)
                     return true
                   }
 
@@ -1358,6 +1502,29 @@ private fun FullScreenVideoPlayerContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
+                }
+              }
+
+              if (onOpenComments != null) {
+                Surface(
+                  color = Color.White.copy(alpha = 0.14f),
+                  shape = CircleShape,
+                ) {
+                  IconButton(
+                    onClick = {
+                      interactionTick++
+                      onOpenComments()
+                    },
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("video_player_comments_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.ChatBubbleOutline,
+                      contentDescription = "Комментарии к видео",
+                      tint = Color.White,
+                    )
+                  }
                 }
               }
 

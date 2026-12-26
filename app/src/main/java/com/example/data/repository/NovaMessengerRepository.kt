@@ -33,6 +33,8 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatRoom
 import com.example.data.model.ChatType
 import com.example.data.model.CloudBackupSummary
+import com.example.data.model.CustomStickerItem
+import com.example.data.model.CustomStickerPack
 import com.example.data.model.DirectoryProfile
 import com.example.data.model.MAX_MEDIA_SIZE_BYTES
 import com.example.data.model.MAX_STORAGE_ENCRYPTED_DOWNLOAD_BYTES
@@ -48,6 +50,12 @@ import com.example.data.model.NovaPollLogic
 import com.example.data.model.NovaPollMetadataCodec
 import com.example.data.model.NovaSelfDestructFormatter
 import com.example.data.model.NovaStickerPackShareCodec
+import com.example.data.model.NovaVideoChannel
+import com.example.data.model.NovaVideoComment
+import com.example.data.model.NovaVideoItem
+import com.example.data.model.NovaVideoKind
+import com.example.data.model.NovaVideoReaction
+import com.example.data.model.normalizeChannelHandle
 import com.example.data.model.ParsedJoinTarget
 import com.example.data.model.PollMeta
 import com.example.data.model.PrivateUserDoc
@@ -994,6 +1002,36 @@ class NovaMessengerRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateListeningStatus(
+    title: String,
+    artist: String,
+    updatedAtMs: Long,
+  ): Result<Unit> {
+    var path = "directory"
+    return try {
+      val uid = requireUserId()
+      if (uid.startsWith("local_")) return Result.success(Unit)
+      path = "directory/$uid"
+      val cleanTitle = title.trim().take(80)
+      val cleanArtist = if (cleanTitle.isEmpty()) "" else artist.trim().take(80)
+      val safeTs = if (cleanTitle.isEmpty()) 0L else updatedAtMs.coerceAtLeast(0L)
+      upsertDirectoryFields(
+        uid = uid,
+        fields = mapOf(
+          "listeningTrackTitle" to cleanTitle,
+          "listeningTrackArtist" to cleanArtist,
+          "listeningUpdatedAtMs" to safeTs,
+        ),
+      )
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Listening status update ignored ($path): ${e.message}")
       Result.failure(e)
     }
   }
@@ -5492,14 +5530,18 @@ class NovaMessengerRepository(
     var path = "calls"
     return try {
       val uid = requireUserId()
-      require(chatRoom.parsedType == ChatType.GROUP) { "Групповые звонки доступны в группах" }
-      require(chatRoom.memberUids.size >= 2) { "В группе должно быть минимум 2 участника" }
+      require(chatRoom.parsedType == ChatType.GROUP || chatRoom.parsedType == ChatType.CHANNEL) {
+        "Аудиокомнаты доступны в группах и каналах"
+      }
+      val isChannel = chatRoom.parsedType == ChatType.CHANNEL
       val callerDisplay = (myProfile?.displayName ?: "Участник").ifBlank { "Участник" }.take(80)
-      val members = (chatRoom.memberUids + uid).distinct().take(50)
+      val members = (chatRoom.memberUids + uid).filter { it.isNotBlank() }.distinct().take(50)
       val activeNames = mapOf(uid to callerDisplay)
       val docRef = db.collection("calls").document()
       path = docRef.path
       val cleanOffer = sdpOffer.trim().take(24576)
+      val roomFallbackTitle = if (isChannel) "Аудиоэфир" else "Групповой звонок"
+      val roomFallbackChatTitle = if (isChannel) "Канал" else "Группа"
       val payload = buildMap<String, Any> {
         put("callerUid", uid)
         put("callerName", callerDisplay)
@@ -5509,14 +5551,14 @@ class NovaMessengerRepository(
         }
         put("callerAvatarPreset", (myProfile?.avatarPreset ?: "nova_cyan").take(64))
         put("calleeUid", chatRoom.id.take(128))
-        put("calleeName", chatRoom.title.ifBlank { "Групповой звонок" }.take(80))
+        put("calleeName", chatRoom.title.ifBlank { roomFallbackTitle }.take(80))
         put("calleeAvatarPreset", chatRoom.avatarPreset.ifBlank { "nova_indigo" }.take(64))
         put("memberUids", members)
         put("callType", CallType.VOICE.name)
         put("status", CallStatus.ACTIVE.name)
         put("groupCall", true)
         put("chatId", chatRoom.id.take(128))
-        put("chatTitle", chatRoom.title.ifBlank { "Группа" }.take(100))
+        put("chatTitle", chatRoom.title.ifBlank { roomFallbackChatTitle }.take(100))
         put("activeParticipantUids", listOf(uid))
         put("activeParticipantNames", activeNames)
         put("mutedByUids", emptyList<String>())
@@ -5539,14 +5581,14 @@ class NovaMessengerRepository(
           callerAvatarUrl = myProfile?.avatarUrl.orEmpty(),
           callerAvatarPreset = myProfile?.avatarPreset ?: "nova_cyan",
           calleeUid = chatRoom.id,
-          calleeName = chatRoom.title.ifBlank { "Групповой звонок" },
+          calleeName = chatRoom.title.ifBlank { roomFallbackTitle },
           calleeAvatarPreset = chatRoom.avatarPreset.ifBlank { "nova_indigo" },
           memberUids = members,
           callType = CallType.VOICE.name,
           status = CallStatus.ACTIVE.name,
           groupCall = true,
           chatId = chatRoom.id,
-          chatTitle = chatRoom.title.ifBlank { "Группа" },
+          chatTitle = chatRoom.title.ifBlank { roomFallbackChatTitle },
           activeParticipantUids = listOf(uid),
           activeParticipantNames = activeNames,
           sdpOffer = cleanOffer,
@@ -5557,6 +5599,36 @@ class NovaMessengerRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun inviteUserToGroupCall(
+    callSession: NovaCallSession,
+    inviteeUid: String,
+  ): Result<Unit> {
+    val path = "calls/${callSession.id}"
+    return try {
+      val cleanInvitee = inviteeUid.trim()
+      require(callSession.groupCall) { "Приглашения доступны только в голосовых комнатах" }
+      require(cleanInvitee.isNotBlank()) { "Не выбран участник для приглашения" }
+      val nextMembers = (callSession.memberUids + cleanInvitee)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(50)
+      if (cleanInvitee !in callSession.memberUids) {
+        db.collection("calls").document(callSession.id).update(
+          mapOf(
+            "memberUids" to nextMembers,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        ).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
       Result.failure(e)
     }
   }
@@ -6318,6 +6390,639 @@ class NovaMessengerRepository(
     } catch (e: Exception) {
       Result.failure(e)
     }
+  }
+
+  data class StickerCloudRestoreResult(
+    val packs: List<CustomStickerPack>,
+    val favorites: List<CustomStickerItem>,
+    val autoSyncEnabled: Boolean,
+    val updatedAtMs: Long,
+  )
+
+  suspend fun backupCustomStickerPacksToFirestore(
+    uid: String,
+    packs: List<CustomStickerPack>,
+    favorites: List<CustomStickerItem> = emptyList(),
+    autoSyncEnabled: Boolean = false,
+  ): Result<Pair<Int, Long>> {
+    if (!isActiveFirebaseSessionFor(uid)) {
+      return Result.failure(IllegalStateException("Войдите в Google-аккаунт для облачного бэкапа стикеров"))
+    }
+    val collectionPath = "users/$uid/sticker_backups"
+    val colRef = db.collection("users").document(uid).collection("sticker_backups")
+    return try {
+      val limitedPacks = packs.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+        .distinctBy { it.id }
+        .take(com.example.data.model.StickerPackJsonCodec.MAX_PACKS)
+      val existingDocs = colRef.get().await().documents
+      val desiredDocIds = mutableSetOf("meta")
+      val uploadedPackIds = mutableListOf<String>()
+
+      for (pack in limitedPacks) {
+        val docId = com.example.data.model.StickerPackJsonCodec.backupDocIdForPack(pack.id)
+        val packJson = com.example.data.model.StickerPackJsonCodec.encodeSinglePack(pack)
+        if (packJson.toByteArray(Charsets.UTF_8).size > 880_000) {
+          throw IllegalStateException("Набор «${pack.title}» превышает лимит облачного документа (880 КБ). Уменьшите число фото/GIF.")
+        }
+        val payload = hashMapOf(
+          "userId" to uid,
+          "kind" to "PACK",
+          "packId" to pack.id.take(48),
+          "packJson" to packJson,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        colRef.document(docId).set(payload).await()
+        desiredDocIds.add(docId)
+        uploadedPackIds.add(pack.id.take(48))
+      }
+
+      // Remove stale per-pack docs that no longer exist locally
+      for (doc in existingDocs) {
+        if (doc.id !in desiredDocIds && doc.id != "meta") {
+          runCatching { colRef.document(doc.id).delete().await() }
+        }
+      }
+
+      val rawFavJson = com.example.data.model.encodePortableFavoriteStickersJson(favorites)
+      val safeFavJson = if (rawFavJson.toByteArray(Charsets.UTF_8).size <= 380_000) {
+        rawFavJson
+      } else {
+        com.example.data.model.encodePortableFavoriteStickersJson(favorites.filter { it.inlineBase64.isBlank() })
+      }
+      val metaPayload = hashMapOf(
+        "userId" to uid,
+        "kind" to "MANIFEST",
+        "packIds" to uploadedPackIds,
+        "packCount" to uploadedPackIds.size,
+        "favoritesJson" to safeFavJson,
+        "autoSyncEnabled" to autoSyncEnabled,
+        "schemaVersion" to 1,
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+      colRef.document("meta").set(metaPayload).await()
+      val nowMs = System.currentTimeMillis()
+      Result.success(uploadedPackIds.size to nowMs)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: FirebaseFirestoreException) {
+      handleFirestoreError(e, OperationType.WRITE, "$collectionPath/meta")
+      Result.failure(e)
+    } catch (e: Exception) {
+      Log.e(TAG, "Sticker pack Firestore backup failed", e)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun restoreCustomStickerPacksFromFirestore(uid: String): Result<StickerCloudRestoreResult> {
+    if (!isActiveFirebaseSessionFor(uid)) {
+      return Result.failure(IllegalStateException("Войдите в Google-аккаунт для восстановления стикеров"))
+    }
+    val collectionPath = "users/$uid/sticker_backups"
+    val colRef = db.collection("users").document(uid).collection("sticker_backups")
+    return try {
+      val snapshot = colRef.get().await()
+      val metaDoc = snapshot.documents.firstOrNull { it.id == "meta" }
+      val favoritesJson = metaDoc?.getString("favoritesJson").orEmpty()
+      val favorites = if (favoritesJson.isNotBlank()) {
+        com.example.data.model.decodePortableFavoriteStickersJson(favoritesJson)
+      } else {
+        emptyList()
+      }
+      val autoSyncEnabled = metaDoc?.getBoolean("autoSyncEnabled") ?: false
+      val updatedAtMs = metaDoc?.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+      val restoredPacks = snapshot.documents
+        .filter { it.id != "meta" && it.getString("kind") == "PACK" }
+        .mapNotNull { doc ->
+          val rawJson = doc.getString("packJson").orEmpty()
+          com.example.data.model.StickerPackJsonCodec.decodeSinglePack(rawJson)
+        }
+        .sortedByDescending { it.createdAtMs }
+      Result.success(
+        StickerCloudRestoreResult(
+          packs = restoredPacks,
+          favorites = favorites,
+          autoSyncEnabled = autoSyncEnabled,
+          updatedAtMs = updatedAtMs,
+        ),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: FirebaseFirestoreException) {
+      handleFirestoreError(e, OperationType.LIST, collectionPath)
+      Result.failure(e)
+    } catch (e: Exception) {
+      Log.e(TAG, "Sticker pack Firestore restore failed", e)
+      Result.failure(e)
+    }
+  }
+
+  fun observePublicVideos(): Flow<List<NovaVideoItem>> = flow {
+    if (auth.currentUser == null) {
+      emit(emptyList())
+      return@flow
+    }
+    emitAll(
+      db.collection("publicVideos")
+        .whereEqualTo("visibility", "PUBLIC")
+        .snapshots()
+        .map { snap ->
+          snap.documents.mapNotNull { doc -> parsePublicVideoDoc(doc) }
+            .sortedByDescending { it.createdAtMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          Log.w(TAG, "Unable to observe publicVideos: ${error.message}")
+          emit(emptyList())
+        },
+    )
+  }
+
+  fun observePublicVideoChannels(): Flow<List<NovaVideoChannel>> = flow {
+    if (auth.currentUser == null) {
+      emit(emptyList())
+      return@flow
+    }
+    emitAll(
+      db.collection("videoChannels")
+        .whereEqualTo("publicChannel", true)
+        .snapshots()
+        .map { snap ->
+          snap.documents.mapNotNull { doc -> parseVideoChannelDoc(doc) }
+            .sortedByDescending { it.subscriberUids.size }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          Log.w(TAG, "Unable to observe videoChannels: ${error.message}")
+          emit(emptyList())
+        },
+    )
+  }
+
+  suspend fun publishPublicVideo(
+    videoId: String,
+    title: String,
+    description: String,
+    category: String,
+    kind: NovaVideoKind,
+    localFile: File,
+    durationSec: Int,
+    channelId: String,
+    channelTitle: String,
+    channelHandle: String,
+    channelAvatarEmoji: String,
+    channelDescription: String,
+    linkedChatId: String = "",
+    accentStartArgb: Long,
+    accentEndArgb: Long,
+  ): Result<NovaVideoItem> {
+    val uid = auth.currentUser?.uid
+      ?: return Result.failure(IllegalStateException("Войдите в аккаунт Google, чтобы видео увидели все пользователи"))
+    if (!localFile.exists() || localFile.length() <= 0L) {
+      return Result.failure(IllegalStateException("Видеофайл не найден на устройстве"))
+    }
+    val cleanVideoId = sanitizeId(videoId).take(120).ifBlank { "vid_${System.currentTimeMillis()}" }
+    val cleanChannelId = sanitizeId(channelId).take(120).ifBlank { "ch_u_${sanitizeId(uid).take(24)}" }
+    val cleanTitle = title.trim().ifBlank {
+      if (kind == NovaVideoKind.SHORT) "Короткое видео" else "Видео"
+    }.take(120)
+    val cleanDesc = description.trim().take(500)
+    val cleanCategory = category.trim().ifBlank { "Мои" }.take(40)
+    val cleanChannelTitle = channelTitle.trim().ifBlank { "Канал Notechat" }.take(80)
+    val cleanHandle = normalizeChannelHandle(channelHandle, cleanChannelTitle).take(40)
+    val cleanEmoji = channelAvatarEmoji.trim().ifBlank { "📺" }.take(16)
+    val cleanChannelDesc = channelDescription.trim().ifBlank { "Автор каналов Notechat Видео и Короткие" }.take(300)
+    val cleanLinkedChat = linkedChatId.trim().take(128)
+    val ext = localFile.extension.lowercase().takeIf { it in setOf("mp4", "webm", "mov", "mkv") } ?: "mp4"
+    val mime = when (ext) {
+      "webm" -> "video/webm"
+      "mov" -> "video/quicktime"
+      "mkv" -> "video/x-matroska"
+      else -> "video/mp4"
+    }
+
+    return try {
+      val storagePath = "public_videos/$uid/$cleanVideoId.$ext"
+      val storageRef = FirebaseStorage.getInstance().reference.child(storagePath)
+      val metadata = StorageMetadata.Builder()
+        .setContentType(mime)
+        .build()
+      storageRef.putFile(Uri.fromFile(localFile), metadata).await()
+      val downloadUrl = storageRef.downloadUrl.await().toString().take(2048)
+
+      val channelRef = db.collection("videoChannels").document(cleanChannelId)
+      val existingChannel = channelRef.get().await()
+      if (!existingChannel.exists()) {
+        val channelPayload = buildMap<String, Any> {
+          put("title", cleanChannelTitle)
+          put("handle", cleanHandle)
+          put("avatarEmoji", cleanEmoji)
+          put("description", cleanChannelDesc)
+          put("ownerUid", uid)
+          if (cleanLinkedChat.isNotEmpty()) put("linkedChatId", cleanLinkedChat)
+          put("subscriberUids", listOf(uid))
+          put("publicChannel", true)
+          put("verified", false)
+          put("accentStartArgb", accentStartArgb)
+          put("accentEndArgb", accentEndArgb)
+          put("createdAt", FieldValue.serverTimestamp())
+          put("updatedAt", FieldValue.serverTimestamp())
+        }
+        channelRef.set(channelPayload).await()
+      } else if (existingChannel.getString("ownerUid") == uid) {
+        val updates = buildMap<String, Any> {
+          put("title", cleanChannelTitle)
+          put("handle", cleanHandle)
+          put("avatarEmoji", cleanEmoji)
+          put("description", cleanChannelDesc)
+          if (cleanLinkedChat.isNotEmpty()) put("linkedChatId", cleanLinkedChat)
+          put("updatedAt", FieldValue.serverTimestamp())
+        }
+        channelRef.update(updates).await()
+      }
+
+      val videoRef = db.collection("publicVideos").document(cleanVideoId)
+      val videoPayload = buildMap<String, Any> {
+        put("title", cleanTitle)
+        put("description", cleanDesc)
+        put("author", cleanChannelTitle)
+        put("authorUid", uid)
+        put("category", cleanCategory)
+        put("kind", kind.name)
+        put("mediaUrl", downloadUrl)
+        put("durationSec", durationSec.coerceIn(0, 86_400))
+        put("channelId", cleanChannelId)
+        put("channelTitle", cleanChannelTitle)
+        put("channelHandle", cleanHandle)
+        put("channelAvatarEmoji", cleanEmoji)
+        put("channelVerified", false)
+        if (cleanLinkedChat.isNotEmpty()) put("linkedChatId", cleanLinkedChat)
+        put("visibility", "PUBLIC")
+        put("accentStartArgb", accentStartArgb)
+        put("accentEndArgb", accentEndArgb)
+        put("likedBy", emptyList<String>())
+        put("dislikedBy", emptyList<String>())
+        put("viewCount", 0)
+        put("viewedBy", emptyList<String>())
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+      }
+      videoRef.set(videoPayload).await()
+
+      Result.success(
+        NovaVideoItem(
+          id = cleanVideoId,
+          title = cleanTitle,
+          description = cleanDesc,
+          author = cleanChannelTitle,
+          category = cleanCategory,
+          kind = kind,
+          mediaUrlOrPath = downloadUrl,
+          isLocalFile = false,
+          durationSec = durationSec.coerceIn(0, 86_400),
+          accentStartArgb = accentStartArgb,
+          accentEndArgb = accentEndArgb,
+          createdAtMs = System.currentTimeMillis(),
+          isUserUploaded = true,
+          channelId = cleanChannelId,
+          channelTitle = cleanChannelTitle,
+          channelHandle = cleanHandle,
+          channelAvatarEmoji = cleanEmoji,
+          isChannelVerified = false,
+          authorUid = uid,
+          linkedChatId = cleanLinkedChat,
+          isPublicForAll = true,
+        ),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to publish public video $cleanVideoId", e)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun togglePublicVideoReaction(
+    videoId: String,
+    targetReaction: NovaVideoReaction,
+  ): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    if (videoId.isBlank()) return Result.success(Unit)
+    return try {
+      val ref = db.collection("publicVideos").document(videoId)
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) return@runTransaction null
+        val oldLiked = (snap.get("likedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val oldDisliked = (snap.get("dislikedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val newLiked = oldLiked.filterNot { it == uid }.toMutableList()
+        val newDisliked = oldDisliked.filterNot { it == uid }.toMutableList()
+        when (targetReaction) {
+          NovaVideoReaction.LIKE -> newLiked.add(uid)
+          NovaVideoReaction.DISLIKE -> newDisliked.add(uid)
+          NovaVideoReaction.NONE -> Unit
+        }
+        tx.update(
+          ref,
+          mapOf(
+            "likedBy" to newLiked.distinct().take(500),
+            "dislikedBy" to newDisliked.distinct().take(500),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        null
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to update reaction on public video $videoId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun recordPublicVideoView(videoId: String): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+    if (videoId.isBlank()) return Result.success(Unit)
+    return try {
+      val ref = db.collection("publicVideos").document(videoId)
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) return@runTransaction null
+        if (snap.getString("visibility") != "PUBLIC") return@runTransaction null
+        val oldViewed = (snap.get("viewedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        if (uid in oldViewed || oldViewed.size >= 500) return@runTransaction null
+        val oldViewCount = ((snap.get("viewCount") as? Number)?.toInt() ?: oldViewed.size).coerceAtLeast(0)
+        tx.update(
+          ref,
+          mapOf(
+            "viewedBy" to (oldViewed + uid).distinct().take(500),
+            "viewCount" to oldViewCount + 1,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        null
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to record view on public video $videoId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun toggleVideoChannelSubscription(channelId: String): Result<Boolean> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    if (channelId.isBlank()) return Result.success(false)
+    return try {
+      val ref = db.collection("videoChannels").document(channelId)
+      val subscribed = db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) return@runTransaction null
+        val current = (snap.get("subscriberUids") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val isSub = uid in current
+        val updated = if (isSub) current.filterNot { it == uid } else (current + uid).distinct().take(500)
+        tx.update(
+          ref,
+          mapOf(
+            "subscriberUids" to updated,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        !isSub
+      }.await()
+      Result.success(subscribed ?: false)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to toggle subscription on channel $channelId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deletePublicVideo(videoId: String): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    if (videoId.isBlank()) return Result.success(Unit)
+    return try {
+      val ref = db.collection("publicVideos").document(videoId)
+      val snap = ref.get().await()
+      if (snap.exists() && snap.getString("authorUid") == uid) {
+        ref.delete().await()
+        listOf("mp4", "webm", "mov", "mkv").forEach { ext ->
+          runCatching {
+            FirebaseStorage.getInstance().reference.child("public_videos/$uid/$videoId.$ext").delete().await()
+          }
+        }
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  fun observePublicVideoComments(videoId: String): Flow<List<NovaVideoComment>> = flow {
+    if (auth.currentUser == null || videoId.isBlank()) {
+      emit(emptyList())
+      return@flow
+    }
+    emitAll(
+      db.collection("publicVideos")
+        .document(videoId)
+        .collection("comments")
+        .orderBy("createdAt", Query.Direction.ASCENDING)
+        .snapshots()
+        .map { snap ->
+          snap.documents.mapNotNull { doc ->
+            val text = doc.getString("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val likedBy = (doc.get("likedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            NovaVideoComment(
+              id = doc.id,
+              videoId = doc.getString("videoId").orEmpty().ifBlank { videoId },
+              authorUid = doc.getString("authorUid").orEmpty(),
+              authorName = doc.getString("authorName").orEmpty().ifBlank { "Автор" },
+              authorAvatarEmoji = doc.getString("authorAvatarEmoji").orEmpty().ifBlank { "👤" },
+              text = text,
+              parentCommentId = doc.getString("parentCommentId").orEmpty(),
+              isCreatorReply = doc.getBoolean("isCreatorReply") == true,
+              likedBy = likedBy,
+              createdAtMs = doc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
+            )
+          }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          Log.w(TAG, "Unable to observe comments for video $videoId: ${error.message}")
+          emit(emptyList())
+        },
+    )
+  }
+
+  suspend fun addPublicVideoComment(
+    videoId: String,
+    authorName: String,
+    authorAvatarEmoji: String,
+    text: String,
+    parentCommentId: String = "",
+  ): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    val cleanText = text.trim().take(600)
+    if (videoId.isBlank() || cleanText.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Комментарий не может быть пустым"))
+    }
+    return try {
+      val videoRef = db.collection("publicVideos").document(videoId)
+      val videoSnap = videoRef.get().await()
+      if (!videoSnap.exists()) {
+        return Result.failure(IllegalStateException("Видео не найдено"))
+      }
+      val isCreatorReply = videoSnap.getString("authorUid") == uid
+      val cleanParent = parentCommentId.trim().take(64)
+      val payload = hashMapOf<String, Any>(
+        "videoId" to videoId,
+        "authorUid" to uid,
+        "authorName" to authorName.trim().ifBlank { "Пользователь Notechat" }.take(80),
+        "authorAvatarEmoji" to authorAvatarEmoji.trim().ifBlank { "👤" }.take(16),
+        "text" to cleanText,
+        "isCreatorReply" to isCreatorReply,
+        "likedBy" to emptyList<String>(),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+      if (cleanParent.isNotEmpty()) {
+        payload["parentCommentId"] = cleanParent
+      }
+      videoRef.collection("comments").document().set(payload).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to add comment on video $videoId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun togglePublicVideoCommentLike(videoId: String, commentId: String): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    if (videoId.isBlank() || commentId.isBlank()) return Result.success(Unit)
+    return try {
+      val ref = db.collection("publicVideos").document(videoId).collection("comments").document(commentId)
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) return@runTransaction null
+        val oldLiked = (snap.get("likedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val newLiked = if (uid in oldLiked) {
+          oldLiked.filterNot { it == uid }
+        } else {
+          (oldLiked + uid).distinct().take(500)
+        }
+        tx.update(
+          ref,
+          mapOf(
+            "likedBy" to newLiked,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        null
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to toggle comment like on $videoId/$commentId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deletePublicVideoComment(videoId: String, commentId: String): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Не авторизован"))
+    if (videoId.isBlank() || commentId.isBlank()) return Result.success(Unit)
+    return try {
+      val ref = db.collection("publicVideos").document(videoId).collection("comments").document(commentId)
+      val snap = ref.get().await()
+      if (!snap.exists()) return Result.success(Unit)
+      val videoOwnerUid = db.collection("publicVideos").document(videoId).get().await().getString("authorUid")
+      if (snap.getString("authorUid") == uid || videoOwnerUid == uid) {
+        ref.delete().await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to delete comment $videoId/$commentId: ${e.message}")
+      Result.failure(e)
+    }
+  }
+
+  private fun parsePublicVideoDoc(doc: DocumentSnapshot): NovaVideoItem? {
+    val title = doc.getString("title")?.takeIf { it.isNotBlank() } ?: return null
+    val mediaUrl = doc.getString("mediaUrl")?.takeIf { it.isNotBlank() } ?: return null
+    val kind = runCatching {
+      NovaVideoKind.valueOf(doc.getString("kind") ?: NovaVideoKind.REGULAR.name)
+    }.getOrDefault(NovaVideoKind.REGULAR)
+    val author = doc.getString("author").orEmpty().ifBlank { "Автор Notechat" }
+    val channelTitle = doc.getString("channelTitle").orEmpty().ifBlank { author }
+    val channelHandle = doc.getString("channelHandle").orEmpty().ifBlank {
+      normalizeChannelHandle(channelTitle)
+    }
+    val likedBy = (doc.get("likedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+    val dislikedBy = (doc.get("dislikedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+    val viewedBy = (doc.get("viewedBy") as? List<*>)?.filterIsInstance<String>().orEmpty()
+    val remoteViewCount = ((doc.get("viewCount") as? Number)?.toInt() ?: viewedBy.size).coerceAtLeast(viewedBy.size)
+    val createdAtMs = doc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
+    val authorUid = doc.getString("authorUid").orEmpty()
+    return NovaVideoItem(
+      id = doc.id,
+      title = title,
+      description = doc.getString("description").orEmpty(),
+      author = author,
+      category = doc.getString("category").orEmpty().ifBlank { "Мои" },
+      kind = kind,
+      mediaUrlOrPath = mediaUrl,
+      isLocalFile = false,
+      durationSec = (doc.getLong("durationSec") ?: 0L).toInt().coerceAtLeast(0),
+      baseViews = 0,
+      remoteViewCount = remoteViewCount,
+      baseLikes = 0,
+      baseDislikes = 0,
+      accentStartArgb = doc.getLong("accentStartArgb") ?: 0xFF0EA5E9L,
+      accentEndArgb = doc.getLong("accentEndArgb") ?: 0xFF6366F1L,
+      createdAtMs = createdAtMs,
+      isUserUploaded = authorUid.isNotBlank() && authorUid == auth.currentUser?.uid,
+      channelId = doc.getString("channelId").orEmpty(),
+      channelTitle = channelTitle,
+      channelHandle = channelHandle,
+      channelAvatarEmoji = doc.getString("channelAvatarEmoji").orEmpty().ifBlank { "📺" },
+      isChannelVerified = doc.getBoolean("channelVerified") ?: false,
+      authorUid = authorUid,
+      linkedChatId = doc.getString("linkedChatId").orEmpty(),
+      isPublicForAll = doc.getString("visibility") == "PUBLIC",
+      likedBy = likedBy,
+      dislikedBy = dislikedBy,
+      viewedBy = viewedBy,
+    )
+  }
+
+  private fun parseVideoChannelDoc(doc: DocumentSnapshot): NovaVideoChannel? {
+    val title = doc.getString("title")?.takeIf { it.isNotBlank() } ?: return null
+    val subscriberUids = (doc.get("subscriberUids") as? List<*>)?.filterIsInstance<String>().orEmpty()
+    return NovaVideoChannel(
+      id = doc.id,
+      title = title,
+      handle = doc.getString("handle").orEmpty().ifBlank { normalizeChannelHandle(title) },
+      avatarEmoji = doc.getString("avatarEmoji").orEmpty().ifBlank { "📺" },
+      description = doc.getString("description").orEmpty(),
+      ownerUid = doc.getString("ownerUid").orEmpty(),
+      linkedChatId = doc.getString("linkedChatId").orEmpty(),
+      baseSubscribers = 0,
+      subscriberUids = subscriberUids,
+      isVerified = doc.getBoolean("verified") ?: false,
+      isPublic = doc.getBoolean("publicChannel") ?: true,
+      accentStartArgb = doc.getLong("accentStartArgb") ?: 0xFF0EA5E9L,
+      accentEndArgb = doc.getLong("accentEndArgb") ?: 0xFF6366F1L,
+      createdAtMs = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+    )
   }
 
   private fun unwrapAndHandle(

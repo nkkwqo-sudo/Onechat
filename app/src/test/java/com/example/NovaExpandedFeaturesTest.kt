@@ -260,9 +260,7 @@ class NovaExpandedFeaturesTest {
     }
 
     composeRule.waitForIdle()
-    // 10-game lobby rank card when returning to catalog
-    composeRule.onNodeWithTag("mini_game_close_to_lobby").performClick()
-    composeRule.waitForIdle()
+    // MiniGamesScreen now opens directly on the Games Menu lobby
     composeRule.onNodeWithTag("mini_games_rank_card").assertIsDisplayed()
 
     // Open "5 Букв" and "Неон-Саймон" tabs
@@ -750,12 +748,16 @@ class NovaExpandedFeaturesTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("self_destruct_active_banner").assertIsDisplayed()
     composeRule.onNodeWithTag("message_destruct_timer_sec_m1", useUnmergedTree = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("chat_overflow_menu_button").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("self_destruct_timer_button").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("quick_secret_preset_3600").assertIsDisplayed()
     composeRule.onNodeWithTag("self_destruct_preset_86400").performScrollTo().performClick()
     assertEquals(86400, activeTimer)
 
+    composeRule.onNodeWithTag("chat_overflow_menu_button").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("self_destruct_timer_button").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("burn_secret_messages_button").performScrollTo().performClick()
@@ -1050,6 +1052,7 @@ class NovaExpandedFeaturesTest {
     composeRule.onNodeWithTag("employee_console_list").performScrollToNode(hasTestTag("console_category_chips"))
     composeRule.onNodeWithTag("console_category_UPDATES").performClick()
     composeRule.waitForIdle()
+    composeRule.onNodeWithTag("employee_console_list").performScrollToNode(hasTestTag("settings_updates_card"))
     composeRule.onNodeWithTag("settings_updates_card").assertIsDisplayed()
     composeRule.onNodeWithTag("console_crypto_playground_card").assertDoesNotExist()
     composeRule.onNodeWithTag("console_category_ALL").performClick()
@@ -1601,7 +1604,8 @@ class NovaExpandedFeaturesTest {
     composeRule.onNodeWithTag("console_category_STICKERS").performClick()
     composeRule.waitForIdle()
 
-    composeRule.onNodeWithTag("console_sticker_manager_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("employee_console_list").performScrollToNode(hasTestTag("console_sticker_manager_card"))
+    composeRule.onNodeWithTag("console_sticker_manager_card").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("console_open_sticker_web_button").assertIsDisplayed()
     composeRule.onNodeWithTag("console_share_sticker_web_button").assertIsDisplayed()
 

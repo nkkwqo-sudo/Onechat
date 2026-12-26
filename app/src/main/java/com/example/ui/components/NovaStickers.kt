@@ -1,19 +1,30 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -40,22 +51,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -82,6 +100,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import com.example.ui.theme.NovaCyan
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -101,13 +120,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.DEFAULT_INSTALLED_STICKER_PACK_IDS
 import com.example.data.model.ChatRoom
 import com.example.data.model.CustomStickerItem
 import com.example.data.model.CustomStickerPack
 import com.example.data.model.EMOJI_PICKER_CATEGORIES
 import com.example.data.model.NovaStickerPackShareCodec
+import com.example.data.model.PublicStickerPack
 import com.example.data.model.RemoteStickerItem
 import com.example.data.model.SharedStickerPackKind
 import com.example.data.model.SharedStickerPackPayload
@@ -571,6 +594,8 @@ fun NovaRemoteStickerArtwork(
   size: Dp = 132.dp,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
+  val enableAnimated = com.example.performance.LocalNovaPerf.current.allowInfiniteUiAnimations
   Box(
     modifier = modifier
       .size(size)
@@ -579,7 +604,13 @@ fun NovaRemoteStickerArtwork(
     contentAlignment = Alignment.Center,
   ) {
     AsyncImage(
-      model = imageUrl,
+      model = remember(imageUrl, context, enableAnimated) {
+        ImageRequest.Builder(context)
+          .data(imageUrl)
+          .crossfade(false)
+          .build()
+      },
+      imageLoader = remember(context) { NovaGifImageLoader.get(context) },
       contentDescription = label.ifBlank { "Стикер" },
       contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize(),
@@ -592,31 +623,108 @@ fun NovaInlineBase64StickerArtwork(
   inlineBase64: String,
   label: String,
   size: Dp = 132.dp,
+  neonBorderHex: Long = 0L,
   modifier: Modifier = Modifier,
 ) {
-  val bitmap = remember(inlineBase64) {
+  val context = LocalContext.current
+  val enableAnimated = com.example.performance.LocalNovaPerf.current.allowInfiniteUiAnimations
+  val lottieJson = remember(inlineBase64) {
+    if (StickerLottieValidator.isLottieInlineBase64(inlineBase64)) {
+      StickerLottieValidator.decodeLottieJson(inlineBase64)
+    } else {
+      null
+    }
+  }
+  if (lottieJson != null) {
+    NovaLottieStickerArtwork(
+      rawJson = lottieJson,
+      label = label,
+      size = size,
+      isPlaying = enableAnimated,
+      showBadge = true,
+      neonBorderHex = neonBorderHex,
+      modifier = modifier,
+    )
+    return
+  }
+  val decodedBytes = remember(inlineBase64) {
     runCatching {
       val clean = inlineBase64.substringAfter("base64,", inlineBase64)
-      val bytes = Base64.decode(clean, Base64.DEFAULT)
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+      Base64.decode(clean, Base64.DEFAULT)
     }.getOrNull()
+  }
+  val isAnimatedMedia = remember(decodedBytes) {
+    StickerAnimFormatDetector.isGifBytes(decodedBytes) ||
+      StickerAnimFormatDetector.isAnimatedWebpBytes(decodedBytes)
+  }
+  val staticBitmap = remember(decodedBytes, isAnimatedMedia, enableAnimated) {
+    if (decodedBytes == null || (isAnimatedMedia && enableAnimated)) null
+    else runCatching {
+      BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)?.asImageBitmap()
+    }.getOrNull()
+  }
+  val borderMod = if (neonBorderHex != 0L) {
+    Modifier.border(
+      width = 2.dp,
+      color = Color(neonBorderHex),
+      shape = RoundedCornerShape(22.dp),
+    )
+  } else {
+    Modifier
   }
   Box(
     modifier = modifier
       .size(size)
       .clip(RoundedCornerShape(22.dp))
+      .then(borderMod)
       .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     contentAlignment = Alignment.Center,
   ) {
-    if (bitmap != null) {
-      Image(
-        bitmap = bitmap,
-        contentDescription = label.ifBlank { "Свой стикер" },
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-      )
-    } else {
-      Text("🖼️", fontSize = 36.sp)
+    when {
+      isAnimatedMedia && enableAnimated && decodedBytes != null -> {
+        AsyncImage(
+          model = remember(decodedBytes, context) {
+            ImageRequest.Builder(context)
+              .data(decodedBytes)
+              .crossfade(false)
+              .build()
+          },
+          imageLoader = remember(context) { NovaGifImageLoader.get(context) },
+          contentDescription = label.ifBlank { "Анимированный стикер" },
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+      staticBitmap != null -> {
+        Image(
+          bitmap = staticBitmap,
+          contentDescription = label.ifBlank { "Свой стикер" },
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+      else -> {
+        Text("🖼️", fontSize = 36.sp)
+      }
+    }
+    if (isAnimatedMedia) {
+      val animBadge = if (StickerAnimFormatDetector.isGifBytes(decodedBytes)) "GIF" else "WebP"
+      Surface(
+        color = Color.Black.copy(alpha = 0.62f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .padding(4.dp),
+      ) {
+        Text(
+          text = animBadge,
+          style = MaterialTheme.typography.labelSmall,
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+          color = Color.White,
+          modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+      }
     }
   }
 }
@@ -934,6 +1042,7 @@ fun SharedStickerPackBubbleCard(
 private enum class PickerMediaTab {
   EMOJI,
   STICKERS,
+  LOTTIE,
   GIFS,
 }
 
@@ -942,6 +1051,8 @@ fun StickerPickerSheetContent(
   remoteStickers: List<RemoteStickerItem> = emptyList(),
   installedPackIds: Set<String> = DEFAULT_INSTALLED_STICKER_PACK_IDS,
   customStickerPacks: List<CustomStickerPack> = emptyList(),
+  favoriteCustomStickers: List<CustomStickerItem> = emptyList(),
+  onToggleFavoriteCustomSticker: ((CustomStickerItem) -> Unit)? = null,
   storageStickerPacks: List<StorageStickerPack> = emptyList(),
   installedStoragePackIds: Set<String> = emptySet(),
   storagePacksError: String? = null,
@@ -951,6 +1062,7 @@ fun StickerPickerSheetContent(
   onEmojiSelected: (String) -> Unit = {},
   onStickerSelected: (NovaSticker) -> Unit,
   onCustomStickerSelected: (CustomStickerItem) -> Unit = {},
+  onSaveLottieToPack: ((CustomStickerItem) -> Unit)? = null,
   onRemoteStickerSelected: (RemoteStickerItem) -> Unit = {},
   onGifSelected: (NovaGifPreset) -> Unit = {},
   onPickDeviceGif: () -> Unit = {},
@@ -963,9 +1075,13 @@ fun StickerPickerSheetContent(
   var selectedCatalogId by remember { mutableStateOf<String?>(null) }
   var selectedStoragePackId by remember { mutableStateOf<String?>(null) }
   var showCloudPack by remember { mutableStateOf(false) }
+  var showFavoritesPack by remember { mutableStateOf(false) }
   var selectedEmojiCatId by remember { mutableStateOf<String?>(null) }
   var selectedGifCategory by remember { mutableStateOf(GifCategory.ALL) }
   var gifSearchQuery by remember { mutableStateOf("") }
+  val favoriteCustomIds = remember(favoriteCustomStickers) {
+    favoriteCustomStickers.map { it.id }.toSet()
+  }
 
   val visibleStoragePacks = remember(storageStickerPacks, installedStoragePackIds) {
     if (installedStoragePackIds.isEmpty()) storageStickerPacks
@@ -1036,7 +1152,7 @@ fun StickerPickerSheetContent(
         SegmentedButton(
           selected = activeTab == PickerMediaTab.EMOJI,
           onClick = { activeTab = PickerMediaTab.EMOJI },
-          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4),
           modifier = Modifier.testTag("picker_tab_emoji"),
         ) {
           Text("Эмодзи", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1044,18 +1160,26 @@ fun StickerPickerSheetContent(
         SegmentedButton(
           selected = activeTab == PickerMediaTab.STICKERS,
           onClick = { activeTab = PickerMediaTab.STICKERS },
-          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4),
           modifier = Modifier.testTag("picker_tab_stickers"),
         ) {
-          Text("Стикеры ($totalAvailableStickers)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text("Стикеры", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        SegmentedButton(
+          selected = activeTab == PickerMediaTab.LOTTIE,
+          onClick = { activeTab = PickerMediaTab.LOTTIE },
+          shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4),
+          modifier = Modifier.testTag("picker_tab_lottie"),
+        ) {
+          Text("Lottie", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SegmentedButton(
           selected = activeTab == PickerMediaTab.GIFS,
           onClick = { activeTab = PickerMediaTab.GIFS },
-          shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+          shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4),
           modifier = Modifier.testTag("picker_tab_gifs"),
         ) {
-          Text("GIF (${NovaGifCatalog.all.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text("GIF", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
       if (isLoadingRemoteStickers) {
@@ -1189,8 +1313,30 @@ fun StickerPickerSheetContent(
           }
           item {
             FilterChip(
-              selected = !showCloudPack && selectedCatalogId == null && selectedStoragePackId == null,
+              selected = showFavoritesPack,
               onClick = {
+                showFavoritesPack = true
+                showCloudPack = false
+                selectedCatalogId = null
+                selectedStoragePackId = null
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Filled.Star,
+                  contentDescription = null,
+                  tint = Color(0xFFF59E0B),
+                  modifier = Modifier.size(16.dp),
+                )
+              },
+              label = { Text("Избранное (${favoriteCustomStickers.size})") },
+              modifier = Modifier.testTag("picker_sticker_pack_favorites"),
+            )
+          }
+          item {
+            FilterChip(
+              selected = !showFavoritesPack && !showCloudPack && selectedCatalogId == null && selectedStoragePackId == null,
+              onClick = {
+                showFavoritesPack = false
                 showCloudPack = false
                 selectedCatalogId = null
                 selectedStoragePackId = null
@@ -1200,8 +1346,9 @@ fun StickerPickerSheetContent(
           }
           items(visibleStoragePacks, key = { "spack_${it.id}" }) { spack ->
             FilterChip(
-              selected = !showCloudPack && selectedStoragePackId == spack.id,
+              selected = !showFavoritesPack && !showCloudPack && selectedStoragePackId == spack.id,
               onClick = {
+                showFavoritesPack = false
                 showCloudPack = false
                 selectedCatalogId = null
                 selectedStoragePackId = spack.id
@@ -1212,8 +1359,9 @@ fun StickerPickerSheetContent(
           }
           items(customStickerPacks, key = { "cpack_${it.id}" }) { cpack ->
             FilterChip(
-              selected = !showCloudPack && selectedStoragePackId == null && selectedCatalogId == cpack.id,
+              selected = !showFavoritesPack && !showCloudPack && selectedStoragePackId == null && selectedCatalogId == cpack.id,
               onClick = {
+                showFavoritesPack = false
                 showCloudPack = false
                 selectedStoragePackId = null
                 selectedCatalogId = cpack.id
@@ -1224,8 +1372,9 @@ fun StickerPickerSheetContent(
           }
           items(installedCatalogPacks, key = { "ipack_${it.id}" }) { pack ->
             FilterChip(
-              selected = !showCloudPack && selectedStoragePackId == null && selectedCatalogId == pack.id,
+              selected = !showFavoritesPack && !showCloudPack && selectedStoragePackId == null && selectedCatalogId == pack.id,
               onClick = {
+                showFavoritesPack = false
                 showCloudPack = false
                 selectedStoragePackId = null
                 selectedCatalogId = pack.id
@@ -1237,8 +1386,9 @@ fun StickerPickerSheetContent(
           if (remoteStickers.isNotEmpty()) {
             item {
               FilterChip(
-                selected = showCloudPack,
+                selected = !showFavoritesPack && showCloudPack,
                 onClick = {
+                  showFavoritesPack = false
                   selectedStoragePackId = null
                   selectedCatalogId = null
                   showCloudPack = true
@@ -1336,24 +1486,141 @@ fun StickerPickerSheetContent(
             .fillMaxWidth()
             .height(stickerGridHeight),
         ) {
-          if (activeStoragePack != null) {
+          if (showFavoritesPack) {
+            if (favoriteCustomStickers.isEmpty()) {
+              item(span = { GridItemSpan(maxLineSpan) }, key = "fav_stickers_empty") {
+                Card(
+                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                  shape = RoundedCornerShape(18.dp),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("picker_favorites_empty"),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = "⭐ Пока нет избранных стикеров",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      textAlign = TextAlign.Center,
+                    )
+                    Text(
+                      text = "Отметьте стикеры звёздочкой в Sticker Studio или в ваших наборах — они появятся здесь сразу.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      textAlign = TextAlign.Center,
+                    )
+                    FilledTonalButton(
+                      onClick = onOpenStickerManager,
+                      modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                      Text("Открыть стикеры")
+                    }
+                  }
+                }
+              }
+            } else {
+              items(
+                items = favoriteCustomStickers,
+                key = { "fav_stk_${it.id}" },
+                contentType = { "favorite_sticker" },
+              ) { custom ->
+                AnimatedStickerGridCell(
+                  itemKey = "fav_stk_${custom.id}",
+                  modifier = Modifier
+                    .animateItem(
+                      fadeInSpec = tween(220),
+                      fadeOutSpec = tween(180),
+                      placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                    ),
+                ) {
+                Box(
+                  modifier = Modifier
+                    .testTag("favorite_sticker_item_${custom.id}")
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onCustomStickerSelected(custom) },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  when {
+                    custom.imageUrl.isNotBlank() -> NovaRemoteStickerArtwork(
+                      imageUrl = custom.imageUrl,
+                      label = custom.label,
+                      size = 96.dp,
+                    )
+                    custom.inlineBase64.isNotBlank() -> NovaInlineBase64StickerArtwork(
+                      inlineBase64 = custom.inlineBase64,
+                      label = custom.label,
+                      size = 96.dp,
+                    )
+                    else -> NovaCustomEmojiStickerArtwork(
+                      item = custom,
+                      size = 96.dp,
+                      animateBounce = false,
+                      enableLoopAnimation = true,
+                      sharedPhase = sharedStickerPhase,
+                    )
+                  }
+                  if (onToggleFavoriteCustomSticker != null) {
+                    Box(
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { onToggleFavoriteCustomSticker(custom) }
+                        .padding(2.dp)
+                        .testTag("picker_favorite_item_star_${custom.id}"),
+                      contentAlignment = Alignment.TopEnd,
+                    ) {
+                      Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFF59E0B).copy(alpha = 0.92f),
+                        modifier = Modifier.size(24.dp),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Убрать стикер ${custom.label} из избранного",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+                }
+              }
+            }
+          } else if (activeStoragePack != null) {
             items(
               items = activeStoragePack.stickers,
               key = { "sp_${activeStoragePack.id}_${it.id}" },
               contentType = { "remote_sticker" },
             ) { remote ->
-              Box(
-                modifier = Modifier
-                  .testTag("remote_sticker_${remote.id}")
-                  .clip(RoundedCornerShape(18.dp))
-                  .clickable { onRemoteStickerSelected(remote) },
-                contentAlignment = Alignment.Center,
+              AnimatedStickerGridCell(
+                itemKey = "sp_${activeStoragePack.id}_${remote.id}",
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
               ) {
-                NovaRemoteStickerArtwork(
-                  imageUrl = remote.imageUrl,
-                  label = remote.label,
-                  size = 96.dp,
-                )
+                Box(
+                  modifier = Modifier
+                    .testTag("remote_sticker_${remote.id}")
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onRemoteStickerSelected(remote) },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  NovaRemoteStickerArtwork(
+                    imageUrl = remote.imageUrl,
+                    label = remote.label,
+                    size = 96.dp,
+                  )
+                }
               }
             }
           } else if (showCloudPack) {
@@ -1362,18 +1629,27 @@ fun StickerPickerSheetContent(
               key = { "remote_${it.id}" },
               contentType = { "remote_sticker" },
             ) { remote ->
-              Box(
-                modifier = Modifier
-                  .testTag("remote_sticker_${remote.id}")
-                  .clip(RoundedCornerShape(18.dp))
-                  .clickable { onRemoteStickerSelected(remote) },
-                contentAlignment = Alignment.Center,
+              AnimatedStickerGridCell(
+                itemKey = "remote_${remote.id}",
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
               ) {
-                NovaRemoteStickerArtwork(
-                  imageUrl = remote.imageUrl,
-                  label = remote.label,
-                  size = 96.dp,
-                )
+                Box(
+                  modifier = Modifier
+                    .testTag("remote_sticker_${remote.id}")
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onRemoteStickerSelected(remote) },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  NovaRemoteStickerArtwork(
+                    imageUrl = remote.imageUrl,
+                    label = remote.label,
+                    size = 96.dp,
+                  )
+                }
               }
             }
           } else {
@@ -1382,6 +1658,15 @@ fun StickerPickerSheetContent(
               key = { "cstk_${it.id}" },
               contentType = { "custom_sticker" },
             ) { custom ->
+              val isFav = custom.id in favoriteCustomIds
+              AnimatedStickerGridCell(
+                itemKey = "cstk_${custom.id}",
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
+              ) {
               Box(
                 modifier = Modifier
                   .testTag("custom_sticker_item_${custom.id}")
@@ -1408,6 +1693,34 @@ fun StickerPickerSheetContent(
                     sharedPhase = sharedStickerPhase,
                   )
                 }
+                if (onToggleFavoriteCustomSticker != null) {
+                  Box(
+                    modifier = Modifier
+                      .align(Alignment.TopEnd)
+                      .size(48.dp)
+                      .clip(CircleShape)
+                      .clickable { onToggleFavoriteCustomSticker(custom) }
+                      .padding(2.dp)
+                      .testTag("picker_sticker_fav_${custom.id}"),
+                    contentAlignment = Alignment.TopEnd,
+                  ) {
+                    Surface(
+                      shape = CircleShape,
+                      color = if (isFav) Color(0xFFF59E0B).copy(alpha = 0.92f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                      modifier = Modifier.size(24.dp),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                          contentDescription = if (isFav) "Убрать из избранного" else "В избранное",
+                          tint = if (isFav) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.size(14.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
               }
             }
             items(
@@ -1415,42 +1728,71 @@ fun StickerPickerSheetContent(
               key = { it.id },
               contentType = { "builtin_sticker" },
             ) { sticker ->
-              Box(
-                modifier = Modifier
-                  .testTag("sticker_item_${sticker.id}")
-                  .clip(RoundedCornerShape(18.dp))
-                  .clickable { onStickerSelected(sticker) },
-                contentAlignment = Alignment.Center,
+              AnimatedStickerGridCell(
+                itemKey = "builtin_${sticker.id}",
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
               ) {
-                NovaStickerArtwork(
-                  sticker = sticker,
-                  size = 96.dp,
-                  animateBounce = false,
-                  enableLoopAnimation = true,
-                  sharedPhase = sharedStickerPhase,
-                )
+                Box(
+                  modifier = Modifier
+                    .testTag("sticker_item_${sticker.id}")
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onStickerSelected(sticker) },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  NovaStickerArtwork(
+                    sticker = sticker,
+                    size = 96.dp,
+                    animateBounce = false,
+                    enableLoopAnimation = true,
+                    sharedPhase = sharedStickerPhase,
+                  )
+                }
               }
             }
             if (selectedCatalogId == null) {
               val cloudItems = visibleStoragePacks.flatMap { it.stickers }.ifEmpty { remoteStickers }
               items(cloudItems, key = { "all_remote_${it.id}" }) { remote ->
-                Box(
-                  modifier = Modifier
-                    .testTag("remote_sticker_${remote.id}")
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onRemoteStickerSelected(remote) },
-                  contentAlignment = Alignment.Center,
+                AnimatedStickerGridCell(
+                  itemKey = "all_remote_${remote.id}",
+                  modifier = Modifier.animateItem(
+                    fadeInSpec = tween(220),
+                    fadeOutSpec = tween(180),
+                    placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                  ),
                 ) {
-                  NovaRemoteStickerArtwork(
-                    imageUrl = remote.imageUrl,
-                    label = remote.label,
-                    size = 96.dp,
-                  )
+                  Box(
+                    modifier = Modifier
+                      .testTag("remote_sticker_${remote.id}")
+                      .clip(RoundedCornerShape(18.dp))
+                      .clickable { onRemoteStickerSelected(remote) },
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    NovaRemoteStickerArtwork(
+                      imageUrl = remote.imageUrl,
+                      label = remote.label,
+                      size = 96.dp,
+                    )
+                  }
                 }
               }
             }
           }
         }
+      }
+
+      PickerMediaTab.LOTTIE -> {
+        ChatLottiePickerSection(
+          customStickerPacks = customStickerPacks,
+          favoriteCustomStickers = favoriteCustomStickers,
+          gridHeight = stickerGridHeight,
+          onSendLottieSticker = onCustomStickerSelected,
+          onSaveLottieToPack = onSaveLottieToPack,
+          onOpenStickerManager = onOpenStickerManager,
+        )
       }
 
       PickerMediaTab.GIFS -> {
@@ -1614,8 +1956,9 @@ fun StickerPickerSheetContent(
 }
 
 private enum class StickerManagerTab(val labelRu: String) {
-  CATALOG("Магазин"),
-  INSTALLED("Мои паки"),
+  CATALOG("Каталог"),
+  MARKET("Маркет"),
+  INSTALLED("Мои"),
   CLOUD("Облако"),
   CREATE("Создать"),
 }
@@ -1651,42 +1994,73 @@ fun StickerManagerModalSheet(
   onToggleInstallStoragePack: (String) -> Unit = {},
   onRefreshStoragePacks: () -> Unit = {},
   onSharePackToChat: (ChatRoom, SharedStickerPackPayload) -> Unit = { _, _ -> },
+  marketPacksState: UiState<List<PublicStickerPack>> = UiState.Success(emptyList()),
+  currentUserId: String = "",
+  isPublishingMarketPack: Boolean = false,
+  onDownloadMarketPack: (PublicStickerPack) -> Unit = {},
+  onToggleLikeMarketPack: (PublicStickerPack) -> Unit = {},
+  onPublishMarketPack: (CustomStickerPack, String, List<String>) -> Unit = { _, _, _ -> },
+  onDeleteMarketPack: (PublicStickerPack) -> Unit = {},
+  onRefreshMarketPacks: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val scope = rememberCoroutineScope()
   var activeTab by remember { mutableStateOf(StickerManagerTab.CATALOG) }
 
   var storeSearchQuery by remember { mutableStateOf("") }
+  var isStoreSearchExpanded by remember { mutableStateOf(false) }
   var storeFilter by remember { mutableStateOf(StoreFilterMode.ALL) }
+  var selectedTagFilter by remember { mutableStateOf<String?>(null) }
+  var packTagsMap by remember(context) { mutableStateOf(StickerPackTagStore.loadAll(context)) }
+  var editingTagPack by remember { mutableStateOf<Pair<String, String>?>(null) }
   val downloadingPackIds = remember { mutableStateListOf<String>() }
+  val exportingZipPackIds = remember { mutableStateListOf<String>() }
+  var zipExportStatus by remember { mutableStateOf<String?>(null) }
   var pendingSharePayload by remember { mutableStateOf<SharedStickerPackPayload?>(null) }
 
   var newPackTitle by remember { mutableStateOf("") }
   var newBadgeEmoji by remember { mutableStateOf("🎨") }
+  var newPackTagsInput by remember { mutableStateOf("") }
   var itemLabel by remember { mutableStateOf("Супер!") }
   var itemEmoji by remember { mutableStateOf("✨") }
   var selectedGradientIdx by remember { mutableStateOf(0) }
+  var showCreateSketchpad by remember { mutableStateOf(false) }
   val draftStickers = remember { mutableStateListOf<CustomStickerItem>() }
 
-  val filteredCatalogPacks = remember(storeSearchQuery, storeFilter, installedPackIds) {
+  val allAvailableTags = remember(packTagsMap, customStickerPacks) {
+    val tags = linkedSetOf<String>()
+    NovaStickerCatalog.packCatalog.forEach { pack ->
+      tags.addAll(StickerPackTagStore.tagsForPack(pack.id, packTagsMap))
+    }
+    customStickerPacks.forEach { cpack ->
+      tags.addAll(StickerPackTagStore.tagsForPack(cpack.id, packTagsMap))
+    }
+    tags.toList().sorted()
+  }
+
+  val filteredCatalogPacks = remember(storeSearchQuery, storeFilter, installedPackIds, selectedTagFilter, packTagsMap) {
     val q = storeSearchQuery.trim()
     NovaStickerCatalog.packCatalog.filter { pack ->
+      val packTags = StickerPackTagStore.tagsForPack(pack.id, packTagsMap)
       val matchesFilter = when (storeFilter) {
         StoreFilterMode.ALL -> true
         StoreFilterMode.NEW_ONLY -> !pack.isBuiltIn && pack.id !in installedPackIds
         StoreFilterMode.DOWNLOADED -> pack.id in installedPackIds
       }
+      val matchesTag = selectedTagFilter == null || packTags.any { it.equals(selectedTagFilter, ignoreCase = true) }
       val matchesQuery = if (q.isEmpty()) {
         true
       } else {
         pack.titleRu.contains(q, ignoreCase = true) ||
           pack.descriptionRu.contains(q, ignoreCase = true) ||
+          packTags.any { it.contains(q.removePrefix("#"), ignoreCase = true) } ||
           NovaStickerCatalog.stickersForCatalogPack(pack.id).any {
             it.captionRu.contains(q, ignoreCase = true) || it.emoji.contains(q)
           }
       }
-      matchesFilter && matchesQuery
+      matchesFilter && matchesTag && matchesQuery
     }
   }
 
@@ -1739,41 +2113,88 @@ fun StickerManagerModalSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-      }
-
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        StickerManagerTab.entries.forEachIndexed { idx, tab ->
-          SegmentedButton(
-            selected = activeTab == tab,
-            onClick = { activeTab = tab },
-            shape = SegmentedButtonDefaults.itemShape(idx, StickerManagerTab.entries.size),
-            modifier = Modifier.testTag("sticker_manager_tab_${tab.name}"),
+        if (activeTab == StickerManagerTab.CATALOG) {
+          IconButton(
+            onClick = {
+              isStoreSearchExpanded = !isStoreSearchExpanded
+              if (!isStoreSearchExpanded) storeSearchQuery = ""
+            },
+            modifier = Modifier.testTag("sticker_manager_search_toggle"),
           ) {
-            Text(tab.labelRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(
+              imageVector = if (isStoreSearchExpanded) Icons.Filled.Close else Icons.Filled.Search,
+              contentDescription = if (isStoreSearchExpanded) "Закрыть поиск стикеров" else "Открыть поиск стикеров",
+              tint = if (isStoreSearchExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }
 
-      when (activeTab) {
-        StickerManagerTab.CATALOG -> {
-          OutlinedTextField(
-            value = storeSearchQuery,
-            onValueChange = { storeSearchQuery = it },
-            placeholder = { Text("Поиск стикерпаков по названию или эмодзи...") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-              if (storeSearchQuery.isNotEmpty()) {
-                IconButton(onClick = { storeSearchQuery = "" }) {
-                  Icon(Icons.Filled.Close, contentDescription = "Очистить поиск")
-                }
-              }
+      LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        items(StickerManagerTab.entries) { tab ->
+          FilterChip(
+            selected = activeTab == tab,
+            onClick = { activeTab = tab },
+            label = {
+              Text(
+                text = tab.labelRu,
+                maxLines = 1,
+                softWrap = false,
+              )
             },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
-              .fillMaxWidth()
-              .testTag("sticker_store_search_input"),
+              .heightIn(min = 48.dp)
+              .testTag("sticker_manager_tab_${tab.name}"),
           )
+        }
+      }
+
+      when (activeTab) {
+        StickerManagerTab.MARKET -> {
+          StickerMarketTabContent(
+            marketPacksState = marketPacksState,
+            currentUserId = currentUserId,
+            customStickerPacks = customStickerPacks,
+            installedPackIds = installedPackIds,
+            isPublishing = isPublishingMarketPack,
+            onDownloadPack = onDownloadMarketPack,
+            onToggleLikePack = onToggleLikeMarketPack,
+            onPublishPack = onPublishMarketPack,
+            onDeletePack = onDeleteMarketPack,
+            onRefresh = onRefreshMarketPacks,
+          )
+        }
+
+        StickerManagerTab.CATALOG -> {
+          AnimatedVisibility(
+            visible = isStoreSearchExpanded || storeSearchQuery.isNotEmpty(),
+            enter = expandVertically(
+              animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+            ) + fadeIn(tween(220)),
+            exit = shrinkVertically(tween(170)) + fadeOut(tween(140)),
+          ) {
+            OutlinedTextField(
+              value = storeSearchQuery,
+              onValueChange = { storeSearchQuery = it },
+              placeholder = { Text("Поиск стикерпаков по названию или эмодзи...") },
+              leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+              trailingIcon = {
+                if (storeSearchQuery.isNotEmpty()) {
+                  IconButton(onClick = { storeSearchQuery = "" }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Очистить поиск")
+                  }
+                }
+              },
+              singleLine = true,
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sticker_store_search_input"),
+            )
+          }
 
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(StoreFilterMode.entries) { fm ->
@@ -1783,6 +2204,31 @@ fun StickerManagerModalSheet(
                 label = { Text(fm.labelRu) },
                 modifier = Modifier.testTag("store_filter_${fm.name}"),
               )
+            }
+          }
+
+          if (allAvailableTags.isNotEmpty()) {
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.testTag("sticker_tag_filter_row"),
+            ) {
+              item(key = "tag_filter_all") {
+                FilterChip(
+                  selected = selectedTagFilter == null,
+                  onClick = { selectedTagFilter = null },
+                  label = { Text("Все теги") },
+                  modifier = Modifier.testTag("sticker_tag_filter_all"),
+                )
+              }
+              items(allAvailableTags, key = { "tag_chip_$it" }) { tag ->
+                val isSelected = selectedTagFilter.equals(tag, ignoreCase = true)
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { selectedTagFilter = if (isSelected) null else tag },
+                  label = { Text("#$tag") },
+                  modifier = Modifier.testTag("sticker_tag_filter_$tag"),
+                )
+              }
             }
           }
 
@@ -1821,10 +2267,19 @@ fun StickerManagerModalSheet(
                     description = pack.descriptionRu,
                   )
                 }
+                val packTags = remember(pack.id, packTagsMap) {
+                  StickerPackTagStore.tagsForPack(pack.id, packTagsMap)
+                }
                 Card(
                   colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                   shape = RoundedCornerShape(20.dp),
-                  modifier = Modifier.testTag("catalog_pack_card_${pack.id}"),
+                  modifier = Modifier
+                    .animateItem(
+                      fadeInSpec = tween(220),
+                      fadeOutSpec = tween(180),
+                      placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                    )
+                    .testTag("catalog_pack_card_${pack.id}"),
                 ) {
                   Column(
                     modifier = Modifier.padding(14.dp),
@@ -1872,14 +2327,26 @@ fun StickerManagerModalSheet(
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                       items(previewStickers, key = { "prev_${pack.id}_${it.id}" }) { stk ->
-                        NovaStickerArtwork(
-                          sticker = stk,
-                          size = 58.dp,
-                          animateBounce = false,
-                          enableLoopAnimation = true,
-                        )
+                        AnimatedStickerGridCell(
+                          itemKey = "prev_${pack.id}_${stk.id}",
+                          modifier = Modifier.animateItem(),
+                        ) {
+                          NovaStickerArtwork(
+                            sticker = stk,
+                            size = 58.dp,
+                            animateBounce = false,
+                            enableLoopAnimation = true,
+                          )
+                        }
                       }
                     }
+
+                    StickerPackTagsRow(
+                      packId = pack.id,
+                      tags = packTags,
+                      onTagClick = { tag -> selectedTagFilter = if (selectedTagFilter == tag) null else tag },
+                      onAddOrEditTags = { editingTagPack = pack.id to pack.titleRu },
+                    )
 
                     Row(
                       modifier = Modifier.fillMaxWidth(),
@@ -1918,6 +2385,41 @@ fun StickerManagerModalSheet(
                           Text(if (isInstalled) "Установлен" else "Скачать")
                         }
                       }
+                      IconButton(
+                        onClick = {
+                          if (pack.id !in exportingZipPackIds) {
+                            exportingZipPackIds.add(pack.id)
+                            scope.launch {
+                              runCatching {
+                                val zip = StickerPackZipExporter.exportCatalogPackToZipFile(
+                                  context = context,
+                                  pack = pack,
+                                  stickers = NovaStickerCatalog.stickersForCatalogPack(pack.id),
+                                  tags = packTags,
+                                )
+                                StickerPackZipExporter.shareZipFile(context, zip, pack.titleRu)
+                              }.onSuccess { ok ->
+                                zipExportStatus = if (ok) "ZIP «${pack.titleRu}» готов к отправке" else "Не удалось открыть меню отправки ZIP"
+                              }.onFailure {
+                                zipExportStatus = "Ошибка экспорта ZIP: ${it.localizedMessage ?: "неизвестно"}"
+                              }
+                              exportingZipPackIds.remove(pack.id)
+                            }
+                          }
+                        },
+                        enabled = pack.id !in exportingZipPackIds,
+                        modifier = Modifier.testTag("export_zip_catalog_pack_${pack.id}"),
+                      ) {
+                        if (pack.id in exportingZipPackIds) {
+                          CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                          Icon(
+                            imageVector = Icons.Filled.FolderZip,
+                            contentDescription = "Экспортировать «${pack.titleRu}» в ZIP",
+                            tint = NovaCyan,
+                          )
+                        }
+                      }
                       if (availableChats.isNotEmpty()) {
                         OutlinedButton(
                           onClick = { pendingSharePayload = sharePayload },
@@ -1942,13 +2444,43 @@ fun StickerManagerModalSheet(
 
         StickerManagerTab.INSTALLED -> {
           val storagePacksList = (storageStickerPacksState as? UiState.Success)?.data.orEmpty()
-          val installedStoragePacks = storagePacksList.filter { it.id in installedStoragePackIds }
-          val installedCatalog = NovaStickerCatalog.packCatalog.filter { it.id in installedPackIds }
+          val installedStoragePacks = storagePacksList.filter { it.id in installedStoragePackIds }.filter { sp ->
+            selectedTagFilter == null || StickerPackTagStore.tagsForPack(sp.id, packTagsMap).any { it.equals(selectedTagFilter, ignoreCase = true) }
+          }
+          val installedCustomFiltered = customStickerPacks.filter { cp ->
+            selectedTagFilter == null || StickerPackTagStore.tagsForPack(cp.id, packTagsMap).any { it.equals(selectedTagFilter, ignoreCase = true) }
+          }
+          val installedCatalog = NovaStickerCatalog.packCatalog.filter { it.id in installedPackIds }.filter { cp ->
+            selectedTagFilter == null || StickerPackTagStore.tagsForPack(cp.id, packTagsMap).any { it.equals(selectedTagFilter, ignoreCase = true) }
+          }
+
+          if (allAvailableTags.isNotEmpty()) {
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.testTag("installed_sticker_tag_filter_row"),
+            ) {
+              item(key = "inst_tag_all") {
+                FilterChip(
+                  selected = selectedTagFilter == null,
+                  onClick = { selectedTagFilter = null },
+                  label = { Text("Все теги") },
+                )
+              }
+              items(allAvailableTags, key = { "inst_tag_$it" }) { tag ->
+                val isSelected = selectedTagFilter.equals(tag, ignoreCase = true)
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { selectedTagFilter = if (isSelected) null else tag },
+                  label = { Text("#$tag") },
+                )
+              }
+            }
+          }
 
           LazyColumn(
             modifier = Modifier
               .fillMaxWidth()
-              .heightIn(max = 340.dp),
+              .heightIn(max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             items(installedStoragePacks, key = { "mgr_sp_${it.id}" }) { spack ->
@@ -1974,6 +2506,40 @@ fun StickerManagerModalSheet(
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                  }
+                  IconButton(
+                    onClick = {
+                      if (spack.id !in exportingZipPackIds) {
+                        exportingZipPackIds.add(spack.id)
+                        scope.launch {
+                          runCatching {
+                            val zip = StickerPackZipExporter.exportStoragePackToZipFile(
+                              context = context,
+                              pack = spack,
+                              tags = StickerPackTagStore.tagsForPack(spack.id, packTagsMap),
+                            )
+                            StickerPackZipExporter.shareZipFile(context, zip, spack.title)
+                          }.onSuccess { ok ->
+                            zipExportStatus = if (ok) "ZIP «${spack.title}» готов к отправке" else "Не удалось открыть меню отправки ZIP"
+                          }.onFailure {
+                            zipExportStatus = "Ошибка экспорта ZIP"
+                          }
+                          exportingZipPackIds.remove(spack.id)
+                        }
+                      }
+                    },
+                    enabled = spack.id !in exportingZipPackIds,
+                    modifier = Modifier.testTag("export_zip_storage_pack_${spack.id}"),
+                  ) {
+                    if (spack.id in exportingZipPackIds) {
+                      CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                      Icon(
+                        imageVector = Icons.Filled.FolderZip,
+                        contentDescription = "Экспортировать «${spack.title}» в ZIP",
+                        tint = NovaCyan,
+                      )
+                    }
                   }
                   if (availableChats.isNotEmpty()) {
                     IconButton(
@@ -2001,105 +2567,204 @@ fun StickerManagerModalSheet(
                 }
               }
             }
-            items(customStickerPacks, key = { "mgr_custom_${it.id}" }) { cpack ->
+            items(installedCustomFiltered, key = { "mgr_custom_${it.id}" }) { cpack ->
+              val cpackTags = remember(cpack.id, cpack.title, packTagsMap) {
+                val byId = StickerPackTagStore.tagsForPack(cpack.id, packTagsMap)
+                if (byId.isNotEmpty()) byId
+                else packTagsMap["title_${cpack.title.trim().lowercase()}"].orEmpty()
+              }
               Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
               ) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = "${cpack.badgeEmoji} ${cpack.title}",
-                      style = MaterialTheme.typography.titleSmall,
-                      fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                      text = "Ваш набор • ${cpack.stickers.size} стикеров",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                  if (availableChats.isNotEmpty()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = "${cpack.badgeEmoji} ${cpack.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                      )
+                      Text(
+                        text = "Ваш набор • ${cpack.stickers.size} стикеров",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
                     IconButton(
                       onClick = {
-                        pendingSharePayload = SharedStickerPackPayload(
-                          kind = SharedStickerPackKind.CUSTOM,
-                          packId = cpack.id,
-                          title = cpack.title,
-                          badgeEmoji = cpack.badgeEmoji,
-                          customStickers = cpack.stickers,
-                        )
+                        if (cpack.id !in exportingZipPackIds) {
+                          exportingZipPackIds.add(cpack.id)
+                          scope.launch {
+                            runCatching {
+                              val zip = StickerPackZipExporter.exportCustomPackToZipFile(
+                                context = context,
+                                pack = cpack,
+                                tags = cpackTags,
+                              )
+                              StickerPackZipExporter.shareZipFile(context, zip, cpack.title)
+                            }.onSuccess { ok ->
+                              zipExportStatus = if (ok) "ZIP «${cpack.title}» готов к отправке" else "Не удалось открыть меню отправки ZIP"
+                            }.onFailure {
+                              zipExportStatus = "Ошибка экспорта ZIP"
+                            }
+                            exportingZipPackIds.remove(cpack.id)
+                          }
+                        }
                       },
-                      modifier = Modifier.testTag("share_custom_pack_${cpack.id}"),
+                      enabled = cpack.id !in exportingZipPackIds,
+                      modifier = Modifier.testTag("export_zip_custom_pack_${cpack.id}"),
                     ) {
-                      Icon(Icons.Filled.Share, contentDescription = "Поделиться в чате")
+                      if (cpack.id in exportingZipPackIds) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                      } else {
+                        Icon(
+                          imageVector = Icons.Filled.FolderZip,
+                          contentDescription = "Экспортировать «${cpack.title}» в ZIP",
+                          tint = NovaCyan,
+                        )
+                      }
+                    }
+                    if (availableChats.isNotEmpty()) {
+                      IconButton(
+                        onClick = {
+                          pendingSharePayload = SharedStickerPackPayload(
+                            kind = SharedStickerPackKind.CUSTOM,
+                            packId = cpack.id,
+                            title = cpack.title,
+                            badgeEmoji = cpack.badgeEmoji,
+                            customStickers = cpack.stickers,
+                          )
+                        },
+                        modifier = Modifier.testTag("share_custom_pack_${cpack.id}"),
+                      ) {
+                        Icon(Icons.Filled.Share, contentDescription = "Поделиться в чате")
+                      }
+                    }
+                    IconButton(
+                      onClick = { onDeleteCustomPack(cpack.id) },
+                      modifier = Modifier.testTag("delete_custom_pack_${cpack.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "Удалить свой набор",
+                        tint = MaterialTheme.colorScheme.error,
+                      )
                     }
                   }
-                  IconButton(
-                    onClick = { onDeleteCustomPack(cpack.id) },
-                    modifier = Modifier.testTag("delete_custom_pack_${cpack.id}"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.DeleteOutline,
-                      contentDescription = "Удалить свой набор",
-                      tint = MaterialTheme.colorScheme.error,
-                    )
-                  }
+                  StickerPackTagsRow(
+                    packId = cpack.id,
+                    tags = cpackTags,
+                    onTagClick = { tag -> selectedTagFilter = if (selectedTagFilter == tag) null else tag },
+                    onAddOrEditTags = { editingTagPack = cpack.id to cpack.title },
+                  )
                 }
               }
             }
             items(installedCatalog, key = { "mgr_inst_${it.id}" }) { pack ->
+              val packTags = remember(pack.id, packTagsMap) {
+                StickerPackTagStore.tagsForPack(pack.id, packTagsMap)
+              }
               Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.animateItem(
+                  fadeInSpec = tween(220),
+                  fadeOutSpec = tween(180),
+                  placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                ),
               ) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = "${pack.badgeEmoji} ${pack.titleRu}",
-                      style = MaterialTheme.typography.titleSmall,
-                      fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                      text = "${pack.stickerCount} анимированных • ${pack.downloadSizeLabel}",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                  if (availableChats.isNotEmpty()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = "${pack.badgeEmoji} ${pack.titleRu}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                      )
+                      Text(
+                        text = "${pack.stickerCount} анимированных • ${pack.downloadSizeLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
                     IconButton(
                       onClick = {
-                        pendingSharePayload = SharedStickerPackPayload(
-                          kind = SharedStickerPackKind.CATALOG,
-                          packId = pack.id,
-                          title = pack.titleRu,
-                          badgeEmoji = pack.badgeEmoji,
-                          description = pack.descriptionRu,
-                        )
+                        if (pack.id !in exportingZipPackIds) {
+                          exportingZipPackIds.add(pack.id)
+                          scope.launch {
+                            runCatching {
+                              val zip = StickerPackZipExporter.exportCatalogPackToZipFile(
+                                context = context,
+                                pack = pack,
+                                stickers = NovaStickerCatalog.stickersForCatalogPack(pack.id),
+                                tags = packTags,
+                              )
+                              StickerPackZipExporter.shareZipFile(context, zip, pack.titleRu)
+                            }.onSuccess { ok ->
+                              zipExportStatus = if (ok) "ZIP «${pack.titleRu}» готов к отправке" else "Не удалось открыть меню отправки ZIP"
+                            }.onFailure {
+                              zipExportStatus = "Ошибка экспорта ZIP"
+                            }
+                            exportingZipPackIds.remove(pack.id)
+                          }
+                        }
                       },
-                      modifier = Modifier.testTag("share_installed_pack_${pack.id}"),
+                      enabled = pack.id !in exportingZipPackIds,
+                      modifier = Modifier.testTag("export_zip_installed_pack_${pack.id}"),
                     ) {
-                      Icon(Icons.Filled.Share, contentDescription = "Поделиться в чате")
+                      if (pack.id in exportingZipPackIds) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                      } else {
+                        Icon(
+                          imageVector = Icons.Filled.FolderZip,
+                          contentDescription = "Экспортировать «${pack.titleRu}» в ZIP",
+                          tint = NovaCyan,
+                        )
+                      }
+                    }
+                    if (availableChats.isNotEmpty()) {
+                      IconButton(
+                        onClick = {
+                          pendingSharePayload = SharedStickerPackPayload(
+                            kind = SharedStickerPackKind.CATALOG,
+                            packId = pack.id,
+                            title = pack.titleRu,
+                            badgeEmoji = pack.badgeEmoji,
+                            description = pack.descriptionRu,
+                          )
+                        },
+                        modifier = Modifier.testTag("share_installed_pack_${pack.id}"),
+                      ) {
+                        Icon(Icons.Filled.Share, contentDescription = "Поделиться в чате")
+                      }
+                    }
+                    OutlinedButton(
+                      onClick = { onToggleInstallPack(pack.id) },
+                      modifier = Modifier.testTag("sticker_pack_remove_${pack.id}"),
+                    ) {
+                      Text("Скрыть")
                     }
                   }
-                  OutlinedButton(
-                    onClick = { onToggleInstallPack(pack.id) },
-                    modifier = Modifier.testTag("sticker_pack_remove_${pack.id}"),
-                  ) {
-                    Text("Скрыть")
-                  }
+                  StickerPackTagsRow(
+                    packId = pack.id,
+                    tags = packTags,
+                    onTagClick = { tag -> selectedTagFilter = if (selectedTagFilter == tag) null else tag },
+                    onAddOrEditTags = { editingTagPack = pack.id to pack.titleRu },
+                  )
                 }
               }
             }
@@ -2342,6 +3007,18 @@ fun StickerManagerModalSheet(
                 )
               }
               item {
+                OutlinedTextField(
+                  value = newPackTagsInput,
+                  onValueChange = { newPackTagsInput = it.take(100) },
+                  label = { Text("Теги через запятую (необязательно)") },
+                  placeholder = { Text("мемы, эмоции, друзья") },
+                  singleLine = true,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("custom_pack_tags_input"),
+                )
+              }
+              item {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2436,14 +3113,96 @@ fun StickerManagerModalSheet(
                   }
                 }
               }
+              item {
+                StickerAnimUploadPreviewPanel(
+                  defaultLabel = itemLabel,
+                  compact = true,
+                  onAddSticker = { animItem ->
+                    if (draftStickers.size < 32) {
+                      draftStickers.add(animItem)
+                      zipExportStatus = "Добавлен стикер «${animItem.label}»"
+                    }
+                  },
+                )
+              }
+              item {
+                StickerLottieImportPreviewPanel(
+                  defaultLabel = itemLabel,
+                  compact = true,
+                  onAddSticker = { lottieItem ->
+                    if (draftStickers.size < 32) {
+                      draftStickers.add(lottieItem)
+                      zipExportStatus = "Добавлен Lottie-стикер «${lottieItem.label}»"
+                    }
+                  },
+                )
+              }
+              item {
+                OutlinedButton(
+                  onClick = { showCreateSketchpad = !showCreateSketchpad },
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("sticker_manager_sketchpad_toggle"),
+                ) {
+                  Icon(Icons.Filled.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(if (showCreateSketchpad) "Скрыть скетчпад" else "Нарисовать от руки (Скетчпад)")
+                }
+                if (showCreateSketchpad) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  StickerSketchpadPanel(
+                    defaultLabel = itemLabel,
+                    compact = true,
+                    onAddSticker = { sketchItem ->
+                      if (draftStickers.size < 32) {
+                        draftStickers.add(sketchItem)
+                        zipExportStatus = "Добавлен рисунок «${sketchItem.label}»"
+                      }
+                    },
+                  )
+                }
+              }
               if (draftStickers.isNotEmpty()) {
                 item {
                   LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(draftStickers, key = { it.id }) { stk ->
-                      when {
-                        stk.imageUrl.isNotBlank() -> NovaRemoteStickerArtwork(stk.imageUrl, stk.label, 72.dp)
-                        stk.inlineBase64.isNotBlank() -> NovaInlineBase64StickerArtwork(stk.inlineBase64, stk.label, 72.dp)
-                        else -> NovaCustomEmojiStickerArtwork(stk, size = 72.dp, animateBounce = false)
+                      AnimatedStickerGridCell(
+                        itemKey = "draft_${stk.id}",
+                        modifier = Modifier.animateItem(
+                          fadeInSpec = tween(220),
+                          fadeOutSpec = tween(180),
+                          placementSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                        ),
+                      ) {
+                        Box(modifier = Modifier.size(76.dp)) {
+                          Box(modifier = Modifier.align(Alignment.Center)) {
+                            when {
+                              stk.imageUrl.isNotBlank() -> NovaRemoteStickerArtwork(stk.imageUrl, stk.label, 72.dp)
+                              stk.inlineBase64.isNotBlank() -> NovaInlineBase64StickerArtwork(stk.inlineBase64, stk.label, 72.dp)
+                              else -> NovaCustomEmojiStickerArtwork(stk, size = 72.dp, animateBounce = false)
+                            }
+                          }
+                          Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = CircleShape,
+                            modifier = Modifier
+                              .align(Alignment.TopEnd)
+                              .size(22.dp)
+                              .clip(CircleShape)
+                              .clickable { draftStickers.remove(stk) }
+                              .testTag("draft_sticker_remove_${stk.id}"),
+                          ) {
+                            Box(contentAlignment = Alignment.Center) {
+                              Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Убрать стикер",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(13.dp),
+                              )
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -2452,8 +3211,13 @@ fun StickerManagerModalSheet(
             }
             Button(
               onClick = {
+                val parsedTags = StickerPackTagStore.parseCsvTags(newPackTagsInput)
                 onCreateCustomPack(newPackTitle, newBadgeEmoji, draftStickers.toList())
+                if (parsedTags.isNotEmpty()) {
+                  packTagsMap = StickerPackTagStore.savePendingTitleTags(context, newPackTitle.trim(), parsedTags)
+                }
                 newPackTitle = ""
+                newPackTagsInput = ""
                 draftStickers.clear()
                 activeTab = StickerManagerTab.INSTALLED
               },
@@ -2469,6 +3233,14 @@ fun StickerManagerModalSheet(
         }
       }
 
+      if (!zipExportStatus.isNullOrBlank()) {
+        Text(
+          text = zipExportStatus!!,
+          style = MaterialTheme.typography.labelSmall,
+          color = NovaCyan,
+          modifier = Modifier.testTag("sticker_manager_zip_status"),
+        )
+      }
       Spacer(modifier = Modifier.height(12.dp))
     }
   }
@@ -2546,4 +3318,307 @@ fun StickerManagerModalSheet(
       },
     )
   }
+
+  editingTagPack?.let { (packId, packTitle) ->
+    StickerPackTagEditorDialog(
+      packTitle = packTitle,
+      currentTags = StickerPackTagStore.tagsForPack(packId, packTagsMap),
+      onSave = { updatedTags ->
+        packTagsMap = StickerPackTagStore.saveTagsForPack(context, packId, updatedTags)
+        editingTagPack = null
+      },
+      onDismiss = { editingTagPack = null },
+    )
+  }
 }
+
+object StickerPackTagStore {
+  private const val PREFS_NAME = "nova_sticker_pack_tags"
+  private const val KEY_MAP = "tags_map_json"
+
+  val SUGGESTED_TAGS = listOf(
+    "мемы",
+    "эмоции",
+    "привет",
+    "любовь",
+    "работа",
+    "учёба",
+    "коты",
+    "игры",
+    "еда",
+    "вайб",
+    "космос",
+    "праздник",
+  )
+
+  private val DEFAULT_PACK_TAGS = mapOf(
+    "MASCOT_NOVA" to listOf("привет", "быт", "эмоции"),
+    "REACTIONS" to listOf("реакции", "вайб", "огонь"),
+    "TECH_WORK" to listOf("работа", "код", "учёба"),
+    "CYBER_CATS" to listOf("коты", "игры", "мемы"),
+    "SPACE_ROVER" to listOf("космос", "звери"),
+    "PIXEL_RETRO" to listOf("мемы", "реакции"),
+    "LOVE_SPARK" to listOf("любовь", "праздник", "эмоции"),
+    "ANIME_VIBES" to listOf("аниме", "вайб", "еда"),
+    "NEON_EMOJI_3D" to listOf("эмоции", "неон"),
+    "NATURE_WEATHER" to listOf("природа", "космос"),
+    "SPACE_MISSION" to listOf("космос", "неон"),
+    "FOOD_PARTY" to listOf("еда", "праздник"),
+    "COZY_ANIMALS" to listOf("звери", "коты"),
+    "CYBER_HYPE" to listOf("игры", "неон", "вайб"),
+    "MOOD_NOTES" to listOf("эмоции", "учёба", "работа"),
+    "MAGIC_FANTASY" to listOf("магия", "игры"),
+    "SPORT_ENERGY" to listOf("спорт", "вайб"),
+  )
+
+  fun normalizeTag(raw: String): String =
+    raw.trim().removePrefix("#").lowercase().take(20)
+
+  fun parseCsvTags(raw: String): List<String> =
+    raw.split(',', ';', ' ')
+      .map { normalizeTag(it) }
+      .filter { it.isNotBlank() }
+      .distinct()
+      .take(8)
+
+  fun loadAll(context: Context): Map<String, List<String>> {
+    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val raw = prefs.getString(KEY_MAP, null) ?: return emptyMap()
+    return runCatching {
+      val json = JSONObject(raw)
+      buildMap {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val arr = json.optJSONArray(k) ?: continue
+          val list = buildList {
+            for (i in 0 until arr.length()) {
+              val tag = normalizeTag(arr.optString(i))
+              if (tag.isNotBlank()) add(tag)
+            }
+          }.distinct()
+          put(k, list)
+        }
+      }
+    }.getOrDefault(emptyMap())
+  }
+
+  fun tagsForPack(packId: String, overrides: Map<String, List<String>>): List<String> =
+    overrides[packId] ?: DEFAULT_PACK_TAGS[packId].orEmpty()
+
+  fun saveTagsForPack(context: Context, packId: String, tags: List<String>): Map<String, List<String>> {
+    val next = loadAll(context).toMutableMap()
+    next[packId] = tags.map(::normalizeTag).filter { it.isNotBlank() }.distinct().take(8)
+    persist(context, next)
+    return next
+  }
+
+  fun savePendingTitleTags(context: Context, title: String, tags: List<String>): Map<String, List<String>> {
+    return saveTagsForPack(context, "title_${title.lowercase()}", tags)
+  }
+
+  private fun persist(context: Context, map: Map<String, List<String>>) {
+    val json = JSONObject()
+    map.forEach { (k, list) ->
+      val arr = JSONArray()
+      list.forEach { arr.put(it) }
+      json.put(k, arr)
+    }
+    context.applicationContext
+      .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_MAP, json.toString())
+      .apply()
+  }
+}
+
+@Composable
+private fun AnimatedStickerGridCell(
+  itemKey: String,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val alphaAnim = remember(itemKey) { Animatable(0f) }
+  val scaleAnim = remember(itemKey) { Animatable(0.84f) }
+
+  LaunchedEffect(itemKey) {
+    alphaAnim.animateTo(
+      targetValue = 1f,
+      animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+    )
+  }
+  LaunchedEffect(itemKey) {
+    scaleAnim.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+    )
+  }
+
+  Box(
+    modifier = modifier.graphicsLayer {
+      alpha = alphaAnim.value
+      scaleX = scaleAnim.value
+      scaleY = scaleAnim.value
+    },
+    contentAlignment = Alignment.Center,
+  ) {
+    content()
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StickerPackTagsRow(
+  packId: String,
+  tags: List<String>,
+  onTagClick: (String) -> Unit,
+  onAddOrEditTags: () -> Unit,
+) {
+  FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    tags.forEach { tag ->
+      Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier
+          .clip(RoundedCornerShape(50))
+          .clickable { onTagClick(tag) }
+          .testTag("pack_tag_chip_${packId}_$tag"),
+      ) {
+        Text(
+          text = "#$tag",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+          modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+      }
+    }
+    Surface(
+      color = MaterialTheme.colorScheme.surfaceContainerHighest,
+      shape = RoundedCornerShape(50),
+      modifier = Modifier
+        .clip(RoundedCornerShape(50))
+        .clickable(onClick = onAddOrEditTags)
+        .testTag("pack_add_tag_$packId"),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Add,
+          contentDescription = "Настроить теги стикерпака",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(12.dp),
+        )
+        Text(
+          text = if (tags.isEmpty()) "Тег" else "Теги",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StickerPackTagEditorDialog(
+  packTitle: String,
+  currentTags: List<String>,
+  onSave: (List<String>) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var tagInput by remember { mutableStateOf("") }
+  val editableTags = remember(currentTags) { mutableStateListOf<String>().apply { addAll(currentTags) } }
+
+  fun addTag(raw: String) {
+    val clean = StickerPackTagStore.normalizeTag(raw)
+    if (clean.isNotBlank() && clean !in editableTags && editableTags.size < 8) {
+      editableTags.add(clean)
+      tagInput = ""
+    }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Теги: $packTitle") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedTextField(
+            value = tagInput,
+            onValueChange = { tagInput = it.take(20) },
+            placeholder = { Text("Новый тег...") },
+            singleLine = true,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("pack_tag_input"),
+          )
+          FilledTonalButton(
+            onClick = { addTag(tagInput) },
+            enabled = StickerPackTagStore.normalizeTag(tagInput).isNotBlank() && editableTags.size < 8,
+            modifier = Modifier.testTag("pack_tag_add_button"),
+          ) {
+            Text("+")
+          }
+        }
+        if (editableTags.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            editableTags.forEach { tag ->
+              FilterChip(
+                selected = true,
+                onClick = { editableTags.remove(tag) },
+                label = { Text("#$tag ×") },
+                modifier = Modifier.testTag("pack_tag_remove_$tag"),
+              )
+            }
+          }
+        }
+        Text(
+          text = "Быстрые теги:",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          StickerPackTagStore.SUGGESTED_TAGS.filter { it !in editableTags }.take(8).forEach { suggested ->
+            FilterChip(
+              selected = false,
+              onClick = { addTag(suggested) },
+              label = { Text("#$suggested") },
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSave(editableTags.toList()) },
+        modifier = Modifier.testTag("pack_tag_confirm_button"),
+      ) {
+        Text("Сохранить")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Отмена")
+      }
+    },
+  )
+}
+

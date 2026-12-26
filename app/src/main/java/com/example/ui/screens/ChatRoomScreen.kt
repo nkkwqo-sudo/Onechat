@@ -25,10 +25,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -75,6 +77,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import android.content.Intent
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -90,7 +99,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -127,8 +138,12 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -199,7 +214,9 @@ import com.example.performance.LocalNovaPerf
 import com.example.audio.VoicePlaybackState
 import com.example.audio.VoicePlayerManager
 import com.example.audio.VoiceRecordingState
+import com.example.data.local.ChatBookmarkItem
 import com.example.data.local.DEFAULT_INSTALLED_STICKER_PACK_IDS
+import com.example.data.local.NovaBookmarksStore
 import com.example.data.model.ALL_REACTIONS
 import com.example.data.model.AvatarAnimationStyle
 import com.example.data.model.AvatarCornerStyle
@@ -220,7 +237,12 @@ import com.example.data.model.CustomStickerPack
 import com.example.data.model.DecryptedComment
 import com.example.data.model.DecryptedMessage
 import com.example.data.model.DirectoryProfile
+import com.example.data.model.LocalNovaStrings
 import com.example.data.model.MessageDeliveryStatus
+import com.example.data.model.MessageTranslationEntry
+import com.example.data.model.NovaAppLanguage
+import com.example.data.model.VoiceTranscriptEntry
+import com.example.ui.components.NovaLanguagePickerBottomSheet
 import com.example.data.model.MessageType
 import com.example.data.model.NovaAppFont
 import com.example.data.model.NovaCallSession
@@ -243,7 +265,11 @@ import com.example.data.repository.AiStreamState
 import com.example.security.NovaBiometricManager
 import com.example.ui.components.AnimatedChatEmojiCluster
 import com.example.ui.components.AnimatedMessageReveal
+import com.example.ui.components.ChatAiReplyService
+import com.example.ui.components.ChatToneRewriteBar
+import com.example.ui.components.ChatToneRewriteState
 import com.example.ui.components.ChatAnalyticsDashboardDialog
+import com.example.ui.components.ChatBookmarksSheet
 import com.example.ui.components.ChatCameraCaptureDialog
 import com.example.ui.components.ChatGameEngine
 import com.example.ui.components.ChatGameFullBoardDialog
@@ -258,18 +284,28 @@ import com.example.ui.components.ComposerFourSquareHubButton
 import com.example.ui.components.ComposerHubAction
 import com.example.ui.components.ComposerHubActionDock
 import com.example.ui.components.CreatePollDialog
+import com.example.ui.components.LocalNovaLiquidGlassEnabled
+import com.example.ui.components.novaGlassAmbientBackground
+import com.example.ui.components.novaLiquidGlassSheen
+import com.example.ui.components.rememberLiquidGlassBorder
+import com.example.ui.components.PollQuickTemplate
+import com.example.ui.components.PollQuickTemplateInlineBar
+import com.example.ui.components.PollQuickTemplateStore
+import com.example.ui.components.PollQuickTemplatesSheetContent
 import com.example.ui.components.DirectChatHubSheet
 import com.example.ui.components.FullScreenImagePreviewDialog
 import com.example.ui.components.FullScreenVideoPlayerDialog
 import com.example.ui.components.MediaAttachmentPickerSheetContent
 import com.example.ui.components.MediaMessageBubbleContent
 import com.example.ui.components.MediaSendPreviewDialog
+import com.example.ui.components.NetworkStatusHeaderBadge
 import com.example.ui.components.NovaAvatar
 import com.example.ui.components.NovaCustomEmojiStickerArtwork
 import com.example.ui.components.NovaEmojiParser
 import com.example.ui.components.NovaFormattedMessageText
 import com.example.ui.components.NovaGifPreset
 import com.example.ui.components.NovaInlineBase64StickerArtwork
+import com.example.ui.components.NovaLottieStickerArtwork
 import com.example.ui.components.NovaMarkdownVisualTransformation
 import com.example.ui.components.NovaRemoteStickerArtwork
 import com.example.ui.components.NovaRichTextParser
@@ -279,8 +315,10 @@ import com.example.ui.components.PhotoAndStickerEditorDialog
 import com.example.ui.components.PollMessageBubbleContent
 import com.example.ui.components.PollResultsSheet
 import com.example.ui.components.SharedStickerPackBubbleCard
+import com.example.ui.components.StickerLottieValidator
 import com.example.ui.components.StickerPickerSheetContent
 import com.example.ui.components.VideoNoteBubbleContent
+import com.example.ui.components.VideoNoteRecorderDialog
 import com.example.ui.components.VoiceInteractiveWaveform
 import com.example.ui.components.buildHighlightedText
 import com.example.ui.components.detectMediaKindFromMimeOrName
@@ -306,7 +344,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val IDLE_VOICE_PLAYBACK = VoicePlaybackState()
 private const val GROUP_GAP_MS = 180_000L
@@ -405,11 +445,11 @@ private fun ChatDateSeparatorPill(
   Box(
     modifier = modifier
       .fillMaxWidth()
-      .padding(vertical = if (borderless) 10.dp else 8.dp),
+      .padding(vertical = if (borderless) 12.dp else 8.dp),
     contentAlignment = Alignment.Center,
   ) {
     Surface(
-      color = MaterialTheme.colorScheme.surface.copy(alpha = if (borderless) 0.68f else 0.84f),
+      color = MaterialTheme.colorScheme.surface.copy(alpha = if (borderless) 0.60f else 0.84f),
       shape = RoundedCornerShape(50),
       border = if (borderless) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
     ) {
@@ -458,11 +498,12 @@ fun ChatRoomScreen(
   onToggleVoicePlayback: (DecryptedMessage) -> Unit = {},
   onSeekVoicePlayback: (DecryptedMessage, Float) -> Unit = { _, _ -> },
   onCycleVoiceSpeed: () -> Unit = {},
+  onSetVoiceSpeed: (Float) -> Unit = {},
   voiceTranscripts: Map<String, String> = emptyMap(),
   transcribingVoiceIds: Set<String> = emptySet(),
   onTranscribeVoice: (DecryptedMessage) -> Unit = {},
   onSendMediaAttachment: (Uri, MessageType, String) -> Unit = { _, _, _ -> },
-  @Suppress("UNUSED_PARAMETER") onSendVideoNoteFile: (File, Long) -> Unit = { _, _ -> },
+  onSendVideoNoteFile: (File, Long) -> Unit = { _, _ -> },
   onSendPoll: (String, List<String>, Boolean) -> Unit = { _, _, _ -> },
   onVotePoll: (DecryptedMessage, Int) -> Unit = { _, _ -> },
   onPinMessage: (DecryptedMessage) -> Unit = {},
@@ -504,7 +545,10 @@ fun ChatRoomScreen(
   viewerSharesLastSeen: Boolean = true,
   installedStickerPackIds: Set<String> = DEFAULT_INSTALLED_STICKER_PACK_IDS,
   customStickerPacks: List<CustomStickerPack> = emptyList(),
+  favoriteCustomStickers: List<CustomStickerItem> = emptyList(),
+  onToggleFavoriteCustomSticker: ((CustomStickerItem) -> Unit)? = null,
   onCustomStickerSelected: (CustomStickerItem) -> Unit = {},
+  onSaveLottieToPack: (CustomStickerItem) -> Unit = {},
   onOpenStickerManager: () -> Unit = {},
   defaultWallpaperTheme: ChatWallpaperTheme = ChatWallpaperTheme.DEFAULT,
   defaultWallpaperPattern: ChatWallpaperPattern = ChatWallpaperPattern.NONE,
@@ -570,6 +614,7 @@ fun ChatRoomScreen(
   activeGroupCall: NovaCallSession? = null,
   onStartOrJoinGroupCall: () -> Unit = {},
   onOpenActiveGroupCall: () -> Unit = {},
+  onInviteToGroupCall: (() -> Unit)? = null,
   secretScreenProtectionEnabled: Boolean = true,
   onBurnSecretMessages: () -> Unit = {},
   recentGifIds: List<String> = emptyList(),
@@ -582,12 +627,30 @@ fun ChatRoomScreen(
   onJoinChatGame: (String) -> Unit = {},
   onPlayTicTacToeCell: (String, Int) -> Unit = { _, _ -> },
   onPlayConnect4Column: (String, Int) -> Unit = { _, _ -> },
+  onPlayNimMove: (String, Int, Int) -> Unit = { _, _, _ -> },
   onPlayRpsChoice: (String, ChatGameEngine.RpsChoice) -> Unit = { _, _ -> },
   onRollDiceDuel: (String) -> Unit = {},
   onRematchChatGame: (ChatGameSession) -> Unit = {},
   onShareSoloGameScore: (NovaMiniGame, Int) -> Unit = { _, _ -> },
+  isNetworkAvailable: Boolean = true,
+  onRefreshNetworkStatus: () -> Unit = {},
+  translationLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  voiceTranscriptionLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  autoTranslateIncomingMessages: Boolean = false,
+  translatedMessages: Map<String, MessageTranslationEntry> = emptyMap(),
+  translatingMessageIds: Set<String> = emptySet(),
+  voiceTranscriptEntries: Map<String, VoiceTranscriptEntry> = emptyMap(),
+  onTranslateMessage: (DecryptedMessage, NovaAppLanguage) -> Unit = { _, _ -> },
+  onToggleMessageTranslation: (String) -> Unit = {},
+  onSetTranslationLanguage: (NovaAppLanguage) -> Unit = {},
+  onSetVoiceTranscriptionLanguage: (NovaAppLanguage) -> Unit = {},
+  onTranscribeVoiceWithLanguage: (DecryptedMessage, NovaAppLanguage) -> Unit = { msg, _ ->
+    onTranscribeVoice(msg)
+  },
+  onSetAutoTranslateIncomingMessages: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val uiStrings = LocalNovaStrings.current
   val context = LocalContext.current
   val perfConfig = LocalNovaPerf.current
   val clipboardManager = LocalClipboardManager.current
@@ -625,6 +688,13 @@ fun ChatRoomScreen(
   var pendingMediaUpload by remember(chatRoom.id) { mutableStateOf<PendingMediaUpload?>(null) }
   var showPhotoEditor by remember(chatRoom.id) { mutableStateOf(false) }
   var showCreatePollDialog by remember { mutableStateOf(false) }
+  var showPollTemplatesSheet by remember(chatRoom.id) { mutableStateOf(false) }
+  var pollDialogInitialTemplate by remember(chatRoom.id) { mutableStateOf<PollQuickTemplate?>(null) }
+  var customPollTemplates by remember(context) {
+    mutableStateOf(PollQuickTemplateStore.loadCustomTemplates(context))
+  }
+  val isGroupOrChannelRoom =
+    chatRoom.parsedType == ChatType.GROUP || chatRoom.parsedType == ChatType.CHANNEL
   var showLeaveGroupConfirm by remember { mutableStateOf(false) }
   var showDeleteChatConfirm by remember { mutableStateOf(false) }
   var showTopOverflowMenu by remember { mutableStateOf(false) }
@@ -640,6 +710,18 @@ fun ChatRoomScreen(
   var showGroupMembersSheet by remember { mutableStateOf(false) }
   var showDirectHubSheet by remember(chatRoom.id) { mutableStateOf(false) }
   var showMediaGridViewer by remember(chatRoom.id) { mutableStateOf(false) }
+  var showBookmarksSheet by remember(chatRoom.id) { mutableStateOf(false) }
+  val bookmarksStore = remember(context) { NovaBookmarksStore(context.applicationContext) }
+  var bookmarks by remember(currentUserId) { mutableStateOf<List<ChatBookmarkItem>>(emptyList()) }
+  LaunchedEffect(bookmarksStore, currentUserId) {
+    bookmarks = withContext(Dispatchers.IO) { bookmarksStore.loadAll(currentUserId) }
+  }
+  val bookmarkedMessageIds = remember(bookmarks, chatRoom.id) {
+    bookmarks.asSequence()
+      .filter { !it.isSnippet && it.chatId == chatRoom.id }
+      .map { it.messageId }
+      .toSet()
+  }
   var showMicPermissionDeniedHint by remember { mutableStateOf(false) }
   var isHoldVoiceRecording by remember(chatRoom.id) { mutableStateOf(false) }
   var activePulseMessageId by remember { mutableStateOf<String?>(null) }
@@ -652,6 +734,9 @@ fun ChatRoomScreen(
   var showScheduleDialog by remember(chatRoom.id) { mutableStateOf(false) }
   var showScheduledSheet by remember(chatRoom.id) { mutableStateOf(false) }
   var showQuickToolsStrip by remember(chatRoom.id) { mutableStateOf(false) }
+  var composerVideoNoteMode by remember(chatRoom.id) { mutableStateOf(false) }
+  var showVideoNoteRecorder by remember(chatRoom.id) { mutableStateOf(false) }
+  var toneRewriteState by remember(chatRoom.id) { mutableStateOf(ChatToneRewriteState()) }
   var showChatAnalyticsDialog by remember(chatRoom.id) { mutableStateOf(false) }
   var showSelfDestructDialog by remember(chatRoom.id) { mutableStateOf(false) }
   var liveDestructClockMs by remember(chatRoom.id) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -659,6 +744,8 @@ fun ChatRoomScreen(
   var showMiniGamesHubSheet by remember(chatRoom.id) { mutableStateOf(false) }
   var fullBoardGameId by remember(chatRoom.id) { mutableStateOf<String?>(null) }
   var activeSoloChatGame by remember(chatRoom.id) { mutableStateOf<Pair<NovaMiniGame, Int>?>(null) }
+  var chatLanguagePickerMode by remember(chatRoom.id) { mutableStateOf<String?>(null) }
+  var reTranscribeTargetMsg by remember(chatRoom.id) { mutableStateOf<DecryptedMessage?>(null) }
   val listState = rememberLazyListState()
   val timeFormat = remember(showTimestampsSeconds) {
     SimpleDateFormat(if (showTimestampsSeconds) "HH:mm:ss" else "HH:mm", Locale.getDefault())
@@ -1019,6 +1106,7 @@ fun ChatRoomScreen(
   }
 
   val isDirectScreen = chatRoom.parsedType == ChatType.DIRECT
+  val useDirectLiquidGlass = isDirectScreen && LocalNovaLiquidGlassEnabled.current
   val edgeSwipeModifier = if (showBackButton) {
     Modifier.pointerInput(chatRoom.id, showBackButton) {
       val edgeWidthPx = 36.dp.toPx()
@@ -1055,7 +1143,22 @@ fun ChatRoomScreen(
   } else {
     Modifier
   }
-  Box(modifier = modifier.fillMaxSize().then(edgeSwipeModifier)) {
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .then(
+        if (useDirectLiquidGlass) {
+          Modifier.novaGlassAmbientBackground(
+            primaryGlowAlpha = 0.16f,
+            secondaryGlowAlpha = 0.13f,
+            tertiaryGlowAlpha = 0.10f,
+          )
+        } else {
+          Modifier
+        },
+      )
+      .then(edgeSwipeModifier),
+  ) {
     if (isDirectScreen) {
       ChatWallpaperBackgroundLayer(
         wallpaperRaw = resolvedWallpaperRaw,
@@ -1067,7 +1170,8 @@ fun ChatRoomScreen(
         isDarkTheme = isDarkTheme,
         primaryColor = MaterialTheme.colorScheme.primary,
         detailLevel = perfConfig.wallpaperPatternDetailLevel,
-        modifier = Modifier.matchParentSize(),
+        modifier = Modifier
+          .matchParentSize(),
       )
     }
   Scaffold(
@@ -1076,11 +1180,18 @@ fun ChatRoomScreen(
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       TopAppBar(
+        modifier = if (useDirectLiquidGlass) {
+          Modifier
+            .novaLiquidGlassSheen(accentColor = MaterialTheme.colorScheme.primary, intensity = 0.48f)
+            .testTag("direct_chat_liquid_glass_header")
+        } else {
+          Modifier
+        },
         colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = if (isDirectScreen) {
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-          } else {
-            MaterialTheme.colorScheme.surface
+          containerColor = when {
+            useDirectLiquidGlass -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.28f else 0.48f)
+            isDirectScreen -> MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+            else -> MaterialTheme.colorScheme.surface
           },
         ),
         navigationIcon = {
@@ -1125,7 +1236,7 @@ fun ChatRoomScreen(
                 else -> peerProfile?.parsedAvatarAnimation ?: AvatarAnimationStyle.NONE
               },
               animatePulse = animatedAvatarsEnabled && perfConfig.enablePulseAnimations,
-              size = 38.dp,
+              size = if (isDirectScreen) 40.dp else 38.dp,
               modifier = Modifier
                 .clip(CircleShape)
                 .clickable {
@@ -1134,9 +1245,12 @@ fun ChatRoomScreen(
                   else showSecurityAndPrefsDialog = true
                 },
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(if (isDirectScreen) 12.dp else 10.dp))
             Column {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
                 Text(
                   text = roomDisplayTitle,
                   style = MaterialTheme.typography.titleMedium,
@@ -1145,71 +1259,87 @@ fun ChatRoomScreen(
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f, fill = false),
                 )
-                if (!isDirectScreen) {
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Icon(
-                    imageVector = if (encryptMessagesEnabled) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    contentDescription = if (encryptMessagesEnabled) "Шифрование включено" else "Без шифрования",
-                    tint = if (encryptMessagesEnabled) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
+                if (!isNetworkAvailable) {
+                  NetworkStatusHeaderBadge(
+                    isOnline = false,
+                    compact = true,
+                    onClick = onRefreshNetworkStatus,
+                    badgeTestTag = "chat_header_network_status",
                   )
                 }
               }
               val activeTyping = typingIndicatorLabel?.takeIf { it.isNotBlank() }
-              Text(
-                text = if (activeTyping != null) {
-                  activeTyping
-                } else {
-                  when (chatRoom.parsedType) {
-                    ChatType.AI -> "SpeakAI • В сети"
-                    ChatType.CHANNEL -> {
-                      val privacy = if (chatRoom.publicRoom) "Публичный канал" else "Приватный канал"
-                      val uname = chatRoom.displayUsername.takeIf { it.isNotBlank() }
-                      if (uname != null) "$privacy • $uname" else "$privacy • Реакции и комментарии"
+              val subtitleText = if (!isNetworkAvailable) {
+                "Нет сети • Офлайн"
+              } else if (activeTyping != null) {
+                activeTyping
+              } else {
+                when (chatRoom.parsedType) {
+                  ChatType.AI -> "SpeakAI • В сети"
+                  ChatType.CHANNEL -> {
+                    val privacy = if (chatRoom.publicRoom) "Публичный канал" else "Приватный канал"
+                    val uname = chatRoom.displayUsername.takeIf { it.isNotBlank() }
+                    if (uname != null) "$privacy • $uname" else privacy
+                  }
+                  ChatType.GROUP -> {
+                    val uname = chatRoom.displayUsername.takeIf { it.isNotBlank() }
+                    val count = "${chatRoom.memberUids.size} уч."
+                    if (uname != null) "$count • $uname" else count
+                  }
+                  ChatType.DIRECT -> {
+                    val presence = if (peerProfile != null) {
+                      peerProfile.customStatus.takeIf { it.isNotBlank() }
+                        ?: peerProfile.presenceLabelForViewer(
+                          viewerUid = currentUserId,
+                          isViewerContact = peerProfile.userId in directContactUids,
+                          viewerSharesLastSeen = viewerSharesLastSeen,
+                        )
+                    } else {
+                      "личный чат"
                     }
-                    ChatType.GROUP -> {
-                      val uname = chatRoom.displayUsername.takeIf { it.isNotBlank() }
-                      val base = if (chatRoom.publicRoom) "Публичная группа" else "Приватная группа"
-                      if (uname != null) "$base • $uname" else "$base • ${chatRoom.memberUids.size} уч."
-                    }
-                    ChatType.DIRECT -> {
-                      val presence = if (peerProfile != null) {
-                        peerProfile.customStatus.takeIf { it.isNotBlank() }
-                          ?: peerProfile.presenceLabelForViewer(
-                            viewerUid = currentUserId,
-                            isViewerContact = peerProfile.userId in directContactUids,
-                            viewerSharesLastSeen = viewerSharesLastSeen,
-                          )
-                      } else {
-                        "личный чат"
-                      }
-                      if (selfDestructSec > 0) {
-                        "🛡️ ${NovaSelfDestructFormatter.formatDuration(selfDestructSec)} • $presence"
-                      } else {
-                        presence
-                      }
+                    if (selfDestructSec > 0) {
+                      "🛡️ ${NovaSelfDestructFormatter.formatDuration(selfDestructSec)} • $presence"
+                    } else {
+                      presence
                     }
                   }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                  activeTyping != null -> NovaCyan
-                  isDirectScreen && selfDestructSec > 0 -> NovaCyan
-                  isDirectScreen && peerProfile?.isOnlineVisibleTo(
-                    viewerUid = currentUserId,
-                    isViewerContact = peerProfile.userId in directContactUids,
-                    viewerSharesLastSeen = viewerSharesLastSeen,
-                  ) == true -> MaterialTheme.colorScheme.primary
-                  else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (activeTyping != null || (isDirectScreen && selfDestructSec > 0)) {
-                  FontWeight.SemiBold
-                } else {
-                  FontWeight.Normal
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
+                }
+              }
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                if (isNetworkAvailable) {
+                  NetworkStatusHeaderBadge(
+                    isOnline = true,
+                    compact = true,
+                    onClick = null,
+                    badgeTestTag = "chat_header_network_status",
+                  )
+                }
+                Text(
+                  text = subtitleText,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = when {
+                    !isNetworkAvailable -> MaterialTheme.colorScheme.error
+                    activeTyping != null -> NovaCyan
+                    isDirectScreen && selfDestructSec > 0 -> NovaCyan
+                    isDirectScreen && peerProfile?.isOnlineVisibleTo(
+                      viewerUid = currentUserId,
+                      isViewerContact = peerProfile.userId in directContactUids,
+                      viewerSharesLastSeen = viewerSharesLastSeen,
+                    ) == true -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                  fontWeight = if (!isNetworkAvailable || activeTyping != null || (isDirectScreen && selfDestructSec > 0)) {
+                    FontWeight.SemiBold
+                  } else {
+                    FontWeight.Normal
+                  },
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
           }
         },
@@ -1226,6 +1356,18 @@ fun ChatRoomScreen(
               )
             }
           }
+          if (chatRoom.parsedType == ChatType.DIRECT || chatRoom.parsedType == ChatType.GROUP) {
+            IconButton(
+              onClick = { showCustomizationSheet = true },
+              modifier = Modifier.testTag("chat_wallpaper_header_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Palette,
+                contentDescription = "Обои, градиенты и паттерн чата",
+                tint = if (showCustomizationSheet) NovaCyan else MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
           if (isDirectScreen && peerProfile != null) {
             IconButton(
               onClick = { onStartCall(peerProfile, false) },
@@ -1234,7 +1376,8 @@ fun ChatRoomScreen(
               Icon(Icons.Filled.Call, contentDescription = "Аудиозвонок")
             }
           }
-          if (chatRoom.parsedType == ChatType.GROUP && chatRoom.memberUids.size >= 2) {
+          if (chatRoom.parsedType == ChatType.GROUP || chatRoom.parsedType == ChatType.CHANNEL) {
+            val isChannelRoom = chatRoom.parsedType == ChatType.CHANNEL
             val groupCallLive = activeGroupCall != null &&
               (activeGroupCall.parsedStatus == CallStatus.ACTIVE || activeGroupCall.parsedStatus == CallStatus.RINGING)
             IconButton(
@@ -1249,7 +1392,12 @@ fun ChatRoomScreen(
             ) {
               Icon(
                 imageVector = Icons.Filled.Call,
-                contentDescription = if (groupCallLive) "Групповой звонок активен" else "Групповой звонок",
+                contentDescription = when {
+                  isChannelRoom && groupCallLive -> "Аудиоэфир активен"
+                  isChannelRoom -> "Начать аудиоэфир"
+                  groupCallLive -> "Голосовой чат активен"
+                  else -> "Голосовой чат"
+                },
                 tint = if (groupCallLive) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
               )
             }
@@ -1269,18 +1417,7 @@ fun ChatRoomScreen(
               )
             }
           }
-          if (!isDirectScreen) {
-            IconButton(
-              onClick = { showMediaGridViewer = true },
-              modifier = Modifier.testTag("chat_media_grid_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.PhotoLibrary,
-                contentDescription = "Медиафайлы чата",
-                tint = if (showMediaGridViewer) NovaCyan else MaterialTheme.colorScheme.onSurface,
-              )
-            }
-          }
+          // Media grid and bookmarks are cleanly accessible from the overflow menu for all chat types
           IconButton(
             onClick = {
               isLocalSearchOpen = !isLocalSearchOpen
@@ -1335,6 +1472,29 @@ fun ChatRoomScreen(
                   },
                   modifier = Modifier.testTag("self_destruct_timer_button"),
                 )
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      if (bookmarkedMessageIds.isNotEmpty()) {
+                        "Закладки (${bookmarkedMessageIds.size})"
+                      } else {
+                        "Закладки и сниппеты"
+                      },
+                    )
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = if (bookmarkedMessageIds.isNotEmpty()) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                      contentDescription = null,
+                      tint = NovaCyan,
+                    )
+                  },
+                  onClick = {
+                    showTopOverflowMenu = false
+                    showBookmarksSheet = true
+                  },
+                  modifier = Modifier.testTag("menu_chat_bookmarks"),
+                )
               }
               if (chatRoom.parsedType == ChatType.GROUP || chatRoom.parsedType == ChatType.CHANNEL) {
                 DropdownMenuItem(
@@ -1345,6 +1505,29 @@ fun ChatRoomScreen(
                     showGroupMembersSheet = true
                   },
                   modifier = Modifier.testTag("menu_room_links"),
+                )
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      if (bookmarkedMessageIds.isNotEmpty()) {
+                        "Закладки (${bookmarkedMessageIds.size})"
+                      } else {
+                        "Закладки и сниппеты"
+                      },
+                    )
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = if (bookmarkedMessageIds.isNotEmpty()) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                      contentDescription = null,
+                      tint = NovaCyan,
+                    )
+                  },
+                  onClick = {
+                    showTopOverflowMenu = false
+                    showBookmarksSheet = true
+                  },
+                  modifier = Modifier.testTag("menu_chat_bookmarks"),
                 )
               }
               DropdownMenuItem(
@@ -1362,10 +1545,22 @@ fun ChatRoomScreen(
                   leadingIcon = { Icon(Icons.Filled.Poll, contentDescription = null, tint = NovaCyan) },
                   onClick = {
                     showTopOverflowMenu = false
+                    pollDialogInitialTemplate = null
                     showCreatePollDialog = true
                   },
                   modifier = Modifier.testTag("menu_create_poll"),
                 )
+                if (isGroupOrChannelRoom) {
+                  DropdownMenuItem(
+                    text = { Text("Шаблоны опросов") },
+                    leadingIcon = { Icon(Icons.Filled.Poll, contentDescription = null, tint = Color(0xFFF59E0B)) },
+                    onClick = {
+                      showTopOverflowMenu = false
+                      showPollTemplatesSheet = true
+                    },
+                    modifier = Modifier.testTag("menu_poll_templates"),
+                  )
+                }
                 DropdownMenuItem(
                   text = { Text("Мини-игры в чате") },
                   leadingIcon = { Icon(Icons.Filled.SportsEsports, contentDescription = null, tint = Color(0xFF10B981)) },
@@ -1404,6 +1599,35 @@ fun ChatRoomScreen(
                   showCustomizationSheet = true
                 },
                 modifier = Modifier.testTag("chat_customize_button"),
+              )
+              DropdownMenuItem(
+                text = { Text("Перевод: ${translationLanguage.flagEmoji} ${translationLanguage.nativeName}") },
+                leadingIcon = { Icon(Icons.Filled.Translate, contentDescription = null, tint = NovaCyan) },
+                onClick = {
+                  showTopOverflowMenu = false
+                  chatLanguagePickerMode = "TRANSLATION"
+                },
+                modifier = Modifier.testTag("menu_chat_translation_language"),
+              )
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    if (autoTranslateIncomingMessages) "Автоперевод входящих: ВКЛ"
+                    else "Автоперевод входящих: ВЫКЛ",
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Filled.Language,
+                    contentDescription = null,
+                    tint = if (autoTranslateIncomingMessages) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                },
+                onClick = {
+                  showTopOverflowMenu = false
+                  onSetAutoTranslateIncomingMessages(!autoTranslateIncomingMessages)
+                },
+                modifier = Modifier.testTag("menu_chat_auto_translate"),
               )
               DropdownMenuItem(
                 text = { Text(if (isMuted) "Включить уведомления" else "Отключить уведомления") },
@@ -1545,7 +1769,7 @@ fun ChatRoomScreen(
               .union(WindowInsets.ime)
               .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
           )
-          .padding(bottom = if (isDirectScreen) 6.dp else 4.dp)
+          .padding(bottom = if (isDirectScreen) 10.dp else 4.dp)
         if (canPostInRoom) {
           Column(modifier = composerInsetModifier) {
             AnimatedVisibility(visible = showMicPermissionDeniedHint) {
@@ -1916,6 +2140,57 @@ fun ChatRoomScreen(
                 }
               }
             }
+            if (toneRewriteState.isVisible && !voiceRecordingState.isRecording) {
+              ChatToneRewriteBar(
+                state = toneRewriteState,
+                onSelectStyle = { style ->
+                  val source = (toneRewriteState.originalDraft ?: inputFieldValue.text).trim()
+                  if (source.length < 4) {
+                    toneRewriteState = toneRewriteState.copy(
+                      errorMessage = "Введите хотя бы несколько слов для перефразирования.",
+                    )
+                    return@ChatToneRewriteBar
+                  }
+                  toneRewriteState = toneRewriteState.copy(
+                    isLoading = true,
+                    activeStyle = style,
+                    originalDraft = toneRewriteState.originalDraft ?: inputFieldValue.text,
+                    errorMessage = null,
+                  )
+                  scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                      ChatAiReplyService.rewriteDraftTone(source, style)
+                    }
+                    result.fold(
+                      onSuccess = { rewritten ->
+                        setInputTextValue(rewritten)
+                        if (editingMsg == null) onDraftChanged(rewritten)
+                        onMessageInputChanged(rewritten)
+                        toneRewriteState = toneRewriteState.copy(isLoading = false, errorMessage = null)
+                      },
+                      onFailure = { err ->
+                        toneRewriteState = toneRewriteState.copy(
+                          isLoading = false,
+                          errorMessage = err.localizedMessage ?: "Не удалось переписать текст",
+                        )
+                      },
+                    )
+                  }
+                },
+                onUndoOriginal = {
+                  val original = toneRewriteState.originalDraft ?: return@ChatToneRewriteBar
+                  setInputTextValue(original)
+                  if (editingMsg == null) onDraftChanged(original)
+                  onMessageInputChanged(original)
+                  toneRewriteState = toneRewriteState.copy(
+                    originalDraft = null,
+                    activeStyle = null,
+                    errorMessage = null,
+                  )
+                },
+                onClose = { toneRewriteState = ChatToneRewriteState() },
+              )
+            }
             AnimatedVisibility(
               visible = showQuickToolsStrip && !voiceRecordingState.isRecording,
               enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.96f),
@@ -1944,7 +2219,33 @@ fun ChatRoomScreen(
                 },
                 currentAppFont = currentAppFont,
                 onSelectAppFont = onSelectAppFont,
+                onOpenPollTemplates = if (canPostInRoom && isGroupOrChannelRoom) {
+                  {
+                    showQuickToolsStrip = false
+                    showPollTemplatesSheet = true
+                  }
+                } else {
+                  null
+                },
                 onClose = { showQuickToolsStrip = false },
+              )
+            }
+            AnimatedVisibility(
+              visible = showQuickToolsStrip && canPostInRoom && isGroupOrChannelRoom && !voiceRecordingState.isRecording,
+              enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.96f),
+              exit = fadeOut(tween(110)),
+            ) {
+              PollQuickTemplateInlineBar(
+                chatType = chatRoom.parsedType,
+                customTemplates = customPollTemplates,
+                onPickTemplate = { tpl ->
+                  pollDialogInitialTemplate = tpl
+                  showCreatePollDialog = true
+                },
+                onOpenAllTemplates = {
+                  showQuickToolsStrip = false
+                  showPollTemplatesSheet = true
+                },
               )
             }
             ComposerHubActionDock(
@@ -1967,6 +2268,20 @@ fun ChatRoomScreen(
                   ComposerHubAction.GAMES -> {
                     showMiniGamesHubSheet = true
                   }
+                  ComposerHubAction.VOICE -> {
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                      context,
+                      Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPerm) {
+                      showMicPermissionDeniedHint = false
+                      isHoldVoiceRecording = false
+                      onStartVoiceRecording()
+                    } else {
+                      isHoldVoiceRecording = false
+                      micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                  }
                 }
               },
             )
@@ -1981,21 +2296,41 @@ fun ChatRoomScreen(
               )
             }
             Surface(
-              color = if (isDirectScreen) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
-              } else {
-                MaterialTheme.colorScheme.surfaceContainer
+              color = when {
+                useDirectLiquidGlass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.30f else 0.48f)
+                isDirectScreen -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                else -> MaterialTheme.colorScheme.surfaceContainer
               },
               shape = RoundedCornerShape(if (isDirectScreen) 28.dp else 24.dp),
-              shadowElevation = if (isDirectScreen) 2.dp else 0.dp,
+              border = if (useDirectLiquidGlass) {
+                rememberLiquidGlassBorder(
+                  accentColor = MaterialTheme.colorScheme.primary,
+                  highlighted = false,
+                  width = 0.75.dp,
+                )
+              } else {
+                null
+              },
+              shadowElevation = if (useDirectLiquidGlass) 0.dp else if (isDirectScreen) 2.dp else 0.dp,
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (isDirectScreen) 10.dp else 10.dp, vertical = 6.dp),
+                .padding(horizontal = if (isDirectScreen) 12.dp else 10.dp, vertical = if (isDirectScreen) 8.dp else 6.dp)
+                .then(if (useDirectLiquidGlass) Modifier.testTag("direct_chat_liquid_glass_composer") else Modifier),
             ) {
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(horizontal = 4.dp, vertical = 2.dp),
+                  .then(
+                    if (useDirectLiquidGlass) {
+                      Modifier.novaLiquidGlassSheen(
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        intensity = 0.68f,
+                      )
+                    } else {
+                      Modifier
+                    },
+                  )
+                  .padding(horizontal = if (isDirectScreen) 6.dp else 4.dp, vertical = if (isDirectScreen) 4.dp else 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 AnimatedContent(
@@ -2059,7 +2394,7 @@ fun ChatRoomScreen(
                               editingMsg != null -> "Изменить сообщение..."
                               chatRoom.parsedType == ChatType.CHANNEL -> "Пост в канал..."
                               chatRoom.parsedType == ChatType.AI -> "Спросить SpeakAI..."
-                              else -> "Сообщение"
+                              else -> uiStrings.messageInputPlaceholder
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -2074,8 +2409,52 @@ fun ChatRoomScreen(
                         maxLines = 4,
                         modifier = Modifier
                           .weight(1f)
+                          .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                              keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                              (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                            ) {
+                              when {
+                                keyEvent.isCtrlPressed -> {
+                                  submitCurrentInput()
+                                  true
+                                }
+                                sendByEnter && !keyEvent.isShiftPressed -> {
+                                  submitCurrentInput()
+                                  true
+                                }
+                                else -> false
+                              }
+                            } else {
+                              false
+                            }
+                          }
                           .testTag("chat_message_input"),
                       )
+
+                      if (inputFieldValue.text.trim().length >= 4 && !voiceRecordingState.isRecording) {
+                        IconButton(
+                          onClick = {
+                            toneRewriteState = if (toneRewriteState.isVisible) {
+                              ChatToneRewriteState()
+                            } else {
+                              ChatToneRewriteState(isVisible = true)
+                            }
+                          },
+                          enabled = !isSendingMedia && !isSendingVoice,
+                          modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_tone_rewrite_button"),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Изменить тон сообщения ИИ",
+                            tint = if (toneRewriteState.isVisible) NovaCyan
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                          )
+                        }
+                      }
                     }
                   }
                 }
@@ -2157,10 +2536,41 @@ fun ChatRoomScreen(
                         .background(
                           if (isHoldVoiceRecording) Color(0xFFEF4444) else Color.Transparent,
                         )
-                        .pointerInput(micEnabled) {
+                        .pointerInput(micEnabled, composerVideoNoteMode) {
                           if (!micEnabled) return@pointerInput
                           awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            var liftedEarly = false
+                            var lastEventUptime = down.uptimeMillis
+                            var totalDragX = 0f
+
+                            val waitedUp = withTimeoutOrNull(260L) {
+                              while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change != null) {
+                                  lastEventUptime = maxOf(lastEventUptime, change.uptimeMillis)
+                                }
+                                if (change == null || !change.pressed) {
+                                  liftedEarly = true
+                                  break
+                                }
+                              }
+                              true
+                            }
+
+                            if (waitedUp == true && liftedEarly) {
+                              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                              composerVideoNoteMode = !composerVideoNoteMode
+                              return@awaitEachGesture
+                            }
+
+                            if (composerVideoNoteMode) {
+                              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                              showVideoNoteRecorder = true
+                              return@awaitEachGesture
+                            }
+
                             val hasPerm = ContextCompat.checkSelfPermission(
                               context,
                               Manifest.permission.RECORD_AUDIO,
@@ -2169,10 +2579,10 @@ fun ChatRoomScreen(
                               micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                               return@awaitEachGesture
                             }
-                            val downTime = System.currentTimeMillis()
-                            var lastEventUptime = down.uptimeMillis
-                            var totalDragX = 0f
+
                             var cancelledBySwipe = false
+                            var lockedHandsFree = false
+                            var totalDragY = 0f
                             isHoldVoiceRecording = true
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onStartVoiceRecording()
@@ -2187,7 +2597,9 @@ fun ChatRoomScreen(
                                 break
                               }
                               val deltaX = change.position.x - change.previousPosition.x
+                              val deltaY = change.position.y - change.previousPosition.y
                               totalDragX += deltaX
+                              totalDragY += deltaY
                               if (totalDragX < -130f) {
                                 cancelledBySwipe = true
                                 isHoldVoiceRecording = false
@@ -2195,28 +2607,54 @@ fun ChatRoomScreen(
                                 onCancelVoiceRecording()
                                 break
                               }
+                              if (totalDragY < -90f) {
+                                lockedHandsFree = true
+                                isHoldVoiceRecording = false
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                break
+                              }
                             }
 
-                            if (!cancelledBySwipe) {
+                            if (!cancelledBySwipe && !lockedHandsFree) {
                               isHoldVoiceRecording = false
-                              val heldMs = maxOf(
-                                lastEventUptime - down.uptimeMillis,
-                                System.currentTimeMillis() - downTime,
-                              )
-                              if (heldMs >= 320L) {
-                                onStopAndSendVoiceRecording()
-                              }
+                              onStopAndSendVoiceRecording()
                             }
                           }
                         }
-                        .testTag("voice_record_start_button"),
+                        .testTag(if (composerVideoNoteMode) "video_note_start_button" else "voice_record_start_button"),
                     ) {
-                      Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = "Удерживайте для записи голосового",
-                        tint = if (isHoldVoiceRecording) Color.White else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                      )
+                      AnimatedContent(
+                        targetState = composerVideoNoteMode,
+                        transitionSpec = {
+                          (scaleIn(initialScale = 0.72f, animationSpec = NovaMotion.discordPopSpring()) + fadeIn(tween(120))) togetherWith
+                            (scaleOut(targetScale = 0.72f, animationSpec = tween(90)) + fadeOut(tween(90)))
+                        },
+                        label = "composer_mic_video_note_toggle",
+                      ) { isVideoMode ->
+                        if (isVideoMode) {
+                          Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                              .size(28.dp)
+                              .clip(CircleShape)
+                              .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                          ) {
+                            Icon(
+                              imageVector = Icons.Filled.Videocam,
+                              contentDescription = "Нажмите для голосового, удерживайте для видеокружка",
+                              tint = MaterialTheme.colorScheme.primary,
+                              modifier = Modifier.size(16.dp),
+                            )
+                          }
+                        } else {
+                          Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = "Нажмите для видеокружка, удерживайте для голосового",
+                            tint = if (isHoldVoiceRecording) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                          )
+                        }
+                      }
                     }
                   }
                 }
@@ -2224,16 +2662,23 @@ fun ChatRoomScreen(
             }
           }
         } else {
-          Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = composerInsetModifier,
+          Box(
+            modifier = composerInsetModifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
           ) {
-            Text(
-              text = "Только владелец канала публикует посты. Нажмите на пост, чтобы поставить реакцию или оставить комментарий.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(14.dp),
-            )
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+              shape = RoundedCornerShape(20.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "Канал только для чтения",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+              )
+            }
           }
         }
         }
@@ -2260,16 +2705,70 @@ fun ChatRoomScreen(
         )
       }
       Column(modifier = Modifier.fillMaxSize()) {
+      AnimatedVisibility(
+        visible = !isNetworkAvailable,
+        enter = expandVertically(animationSpec = tween(180)) + fadeIn(tween(180)),
+        exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(tween(150)),
+      ) {
+        Surface(
+          color = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (useDirectLiquidGlass) 0.72f else 0.92f),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onRefreshNetworkStatus)
+            .testTag("chat_offline_header_banner"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            NetworkStatusHeaderBadge(
+              isOnline = false,
+              compact = true,
+              badgeTestTag = "chat_offline_banner_badge",
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Ожидание подключения к сети",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
       // Expandable Local Chat Search Bar (filters messages in real-time by text)
       AnimatedVisibility(
         visible = isLocalSearchOpen,
-        enter = NovaMotion.chipBarEnter(),
-        exit = NovaMotion.chipBarExit(),
+        enter = expandVertically(
+          animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+        ) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(170)) + fadeOut(tween(140)),
       ) {
         Surface(
-          color = MaterialTheme.colorScheme.surface,
-          tonalElevation = 2.dp,
-          modifier = Modifier.fillMaxWidth(),
+          color = if (useDirectLiquidGlass) {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.28f else 0.46f)
+          } else {
+            MaterialTheme.colorScheme.surface
+          },
+          border = if (useDirectLiquidGlass) {
+            rememberLiquidGlassBorder(
+              accentColor = MaterialTheme.colorScheme.primary,
+              highlighted = false,
+              width = 0.6.dp,
+            )
+          } else {
+            null
+          },
+          tonalElevation = if (useDirectLiquidGlass) 0.dp else 1.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .then(if (useDirectLiquidGlass) Modifier.novaLiquidGlassSheen(intensity = 0.45f) else Modifier)
+            .testTag("chat_local_search_bar"),
         ) {
           Column(
             modifier = Modifier
@@ -2297,9 +2796,9 @@ fun ChatRoomScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                  focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                  unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                  focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                  focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (useDirectLiquidGlass) (if (isDarkTheme) 0.34f else 0.56f) else 1f),
+                  unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (useDirectLiquidGlass) (if (isDarkTheme) 0.24f else 0.44f) else 1f),
+                  focusedBorderColor = Color.Transparent,
                   unfocusedBorderColor = Color.Transparent,
                 ),
                 modifier = Modifier
@@ -2361,8 +2860,9 @@ fun ChatRoomScreen(
         }
       }
 
-      // Active Group Call Banner (live multi-user audio conference)
-      val groupCallVisible = chatRoom.parsedType == ChatType.GROUP &&
+      // Active Group / Channel Audio Room Banner (live multi-user WebRTC voice conversation)
+      val isChannelRoomBanner = chatRoom.parsedType == ChatType.CHANNEL
+      val groupCallVisible = (chatRoom.parsedType == ChatType.GROUP || isChannelRoomBanner) &&
         activeGroupCall != null &&
         (activeGroupCall.parsedStatus == CallStatus.ACTIVE || activeGroupCall.parsedStatus == CallStatus.RINGING)
       AnimatedVisibility(
@@ -2388,7 +2888,7 @@ fun ChatRoomScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 9.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Icon(
                 imageVector = Icons.Filled.Call,
@@ -2398,7 +2898,7 @@ fun ChatRoomScreen(
               )
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Групповой звонок идёт",
+                  text = if (isChannelRoomBanner) "Аудиоэфир идёт" else "Голосовой чат идёт",
                   style = MaterialTheme.typography.labelLarge,
                   fontWeight = FontWeight.Bold,
                   color = Color.White,
@@ -2409,23 +2909,47 @@ fun ChatRoomScreen(
                   color = Color.White.copy(alpha = 0.85f),
                 )
               }
+              if (onInviteToGroupCall != null) {
+                Surface(
+                  color = Color.White.copy(alpha = 0.16f),
+                  shape = RoundedCornerShape(999.dp),
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onInviteToGroupCall)
+                    .testTag("active_group_call_invite_button"),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Text(
+                      text = "Позвать",
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      color = Color.White,
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                  }
+                }
+              }
               Surface(
                 color = Color(0xFF10B981),
                 shape = RoundedCornerShape(999.dp),
                 modifier = Modifier
+                  .heightIn(min = 48.dp)
                   .clip(RoundedCornerShape(999.dp))
                   .clickable {
                     if (alreadyInCall) onOpenActiveGroupCall() else onStartOrJoinGroupCall()
                   }
                   .testTag("active_group_call_join_button"),
               ) {
-                Text(
-                  text = if (alreadyInCall) "Открыть" else "Присоединиться",
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.Bold,
-                  color = Color.White,
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                  Text(
+                    text = if (alreadyInCall) "Открыть" else "Присоединиться",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                  )
+                }
               }
             }
           }
@@ -2538,8 +3062,8 @@ fun ChatRoomScreen(
           LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-              horizontal = if (isDirectChat) 12.dp else 10.dp,
-              vertical = if (isDirectChat) 12.dp else 10.dp,
+              horizontal = if (isDirectChat) 16.dp else 12.dp,
+              vertical = if (isDirectChat) 16.dp else 12.dp,
             ),
             verticalArrangement = Arrangement.Top,
             modifier = Modifier
@@ -2684,16 +3208,16 @@ fun ChatRoomScreen(
                 if (meta.showDateSeparator) {
                   ChatDateSeparatorPill(
                     label = meta.dateLabel,
-                    borderless = isDirectChat,
+                    borderless = true,
                     modifier = Modifier.testTag("date_separator_$index"),
                   )
                 } else {
                   Spacer(
                     modifier = Modifier.height(
                       when {
-                        meta.isGroupedWithPrev -> if (isDirectChat) 3.dp else 2.dp
+                        meta.isGroupedWithPrev -> if (isDirectChat) 4.dp else 2.dp
                         compactMode -> 4.dp
-                        isDirectChat -> 10.dp
+                        isDirectChat -> 14.dp
                         else -> 8.dp
                       },
                     ),
@@ -2731,12 +3255,27 @@ fun ChatRoomScreen(
                     senderAvatarAnimation = if (isAi) AvatarAnimationStyle.AURORA_WAVE
                     else (dirAvatarAnimMap[msg.senderId] ?: AvatarAnimationStyle.NONE),
                     playbackState = rowPlaybackState,
-                    voiceTranscript = voiceTranscripts[msg.id],
+                    voiceTranscript = voiceTranscriptEntries[msg.id]?.text ?: voiceTranscripts[msg.id],
+                    voiceTranscriptEntry = voiceTranscriptEntries[msg.id],
+                    voiceTranscriptionLanguage = voiceTranscriptionLanguage,
                     isTranscribingVoice = msg.id in transcribingVoiceIds,
+                    translationLanguage = translationLanguage,
+                    translationEntry = translatedMessages[msg.id],
+                    isTranslatingMessage = msg.id in translatingMessageIds,
                     onToggleVoicePlayback = { onToggleVoicePlayback(item) },
                     onSeekVoicePlayback = { fraction -> onSeekVoicePlayback(item, fraction) },
                     onCycleVoiceSpeed = onCycleVoiceSpeed,
-                    onTranscribeVoice = { onTranscribeVoice(item) },
+                    onSetVoiceSpeed = onSetVoiceSpeed,
+                    onTranscribeVoice = { onTranscribeVoiceWithLanguage(item, voiceTranscriptionLanguage) },
+                    onPickVoiceTranscriptionLanguage = {
+                      reTranscribeTargetMsg = item
+                      chatLanguagePickerMode = "VOICE"
+                    },
+                    onTranslateMessage = { onTranslateMessage(item, translationLanguage) },
+                    onToggleTranslationExpanded = { onToggleMessageTranslation(msg.id) },
+                    onPickTranslationLanguage = {
+                      chatLanguagePickerMode = "TRANSLATION"
+                    },
                     onVotePoll = { optionIdx -> onVotePoll(item, optionIdx) },
                     onRetractPollVote = { onRetractPollVote(item) },
                     canManagePoll = msg.authorUid == currentUserId || msg.senderId == currentUserId,
@@ -2800,6 +3339,7 @@ fun ChatRoomScreen(
                     onJoinChatGame = onJoinChatGame,
                     onPlayTicTacToeCell = onPlayTicTacToeCell,
                     onPlayConnect4Column = onPlayConnect4Column,
+                    onPlayNimMove = onPlayNimMove,
                     onPlayRpsChoice = onPlayRpsChoice,
                     onRollDiceDuel = onRollDiceDuel,
                     onRematchChatGame = onRematchChatGame,
@@ -3357,6 +3897,15 @@ fun ChatRoomScreen(
                 }
                 if (copyableText.isNotBlank()) {
                   FilledTonalActionPill(
+                    icon = Icons.Filled.Translate,
+                    label = "Перевести (${translationLanguage.code.uppercase()})",
+                    onClick = {
+                      onTranslateMessage(target, translationLanguage)
+                      reactionTargetMsg = null
+                    },
+                    modifier = Modifier.testTag("translate_message_action_button"),
+                  )
+                  FilledTonalActionPill(
                     icon = Icons.Filled.ContentCopy,
                     label = "Копировать",
                     onClick = {
@@ -3364,6 +3913,31 @@ fun ChatRoomScreen(
                       reactionTargetMsg = null
                     },
                     modifier = Modifier.testTag("copy_message_action_button"),
+                  )
+                }
+                if (copyableText.isNotBlank()) {
+                  val isBookmarked = target.raw.id in bookmarkedMessageIds
+                  FilledTonalActionPill(
+                    icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    label = if (isBookmarked) "В закладках" else "В закладки",
+                    onClick = {
+                      scope.launch {
+                        val (_, updated) = withContext(Dispatchers.IO) {
+                          bookmarksStore.toggleMessageBookmark(
+                            userId = currentUserId,
+                            chatId = chatRoom.id,
+                            chatTitle = resolvedRoomDisplayTitle,
+                            messageId = target.raw.id,
+                            senderName = target.raw.senderName,
+                            text = copyableText,
+                            messageType = target.raw.messageType,
+                          )
+                        }
+                        bookmarks = updated
+                      }
+                      reactionTargetMsg = null
+                    },
+                    modifier = Modifier.testTag("bookmark_message_action_button"),
                   )
                 }
                 FilledTonalActionPill(
@@ -3589,6 +4163,8 @@ fun ChatRoomScreen(
         remoteStickers = remoteStickers,
         installedPackIds = installedStickerPackIds,
         customStickerPacks = customStickerPacks,
+        favoriteCustomStickers = favoriteCustomStickers,
+        onToggleFavoriteCustomSticker = onToggleFavoriteCustomSticker,
         storageStickerPacks = storageStickerPacks,
         installedStoragePackIds = installedStoragePackIds,
         storagePacksError = storagePacksError,
@@ -3616,6 +4192,7 @@ fun ChatRoomScreen(
           showStickerPicker = false
           onCustomStickerSelected(custom)
         },
+        onSaveLottieToPack = onSaveLottieToPack,
         onRemoteStickerSelected = { remote ->
           showStickerPicker = false
           onSendSticker(remote.id, remote.label, remote.imageUrl)
@@ -3663,7 +4240,16 @@ fun ChatRoomScreen(
         onCreatePoll = if (canPostInRoom && chatRoom.parsedType != ChatType.AI) {
           {
             showMediaPickerSheet = false
+            pollDialogInitialTemplate = null
             showCreatePollDialog = true
+          }
+        } else {
+          null
+        },
+        onOpenPollTemplates = if (canPostInRoom && isGroupOrChannelRoom) {
+          {
+            showMediaPickerSheet = false
+            showPollTemplatesSheet = true
           }
         } else {
           null
@@ -3750,9 +4336,19 @@ fun ChatRoomScreen(
 
   if (showCreatePollDialog) {
     CreatePollDialog(
-      onDismiss = { showCreatePollDialog = false },
+      chatType = chatRoom.parsedType,
+      initialTemplate = pollDialogInitialTemplate,
+      customTemplates = customPollTemplates,
+      onSaveCustomTemplate = { tpl ->
+        customPollTemplates = PollQuickTemplateStore.saveCustomTemplate(context, tpl)
+      },
+      onDismiss = {
+        showCreatePollDialog = false
+        pollDialogInitialTemplate = null
+      },
       onCreatePoll = { question, options, allowMultiple, isAnonymous, quizCorrectIndex, quizExplanation ->
         showCreatePollDialog = false
+        pollDialogInitialTemplate = null
         if (onSendPollExpanded != null) {
           onSendPollExpanded(question, options, allowMultiple, isAnonymous, quizCorrectIndex, quizExplanation)
         } else {
@@ -3760,6 +4356,44 @@ fun ChatRoomScreen(
         }
       },
     )
+  }
+
+  if (showPollTemplatesSheet) {
+    ModalBottomSheet(onDismissRequest = { showPollTemplatesSheet = false }) {
+      PollQuickTemplatesSheetContent(
+        chatType = chatRoom.parsedType,
+        customTemplates = customPollTemplates,
+        onInstantPublish = { tpl ->
+          showPollTemplatesSheet = false
+          if (onSendPollExpanded != null) {
+            onSendPollExpanded(
+              tpl.question,
+              tpl.options,
+              tpl.allowMultiple,
+              tpl.isAnonymous,
+              tpl.quizCorrectIndex,
+              tpl.quizExplanation,
+            )
+          } else {
+            onSendPoll(tpl.question, tpl.options, tpl.allowMultiple)
+          }
+        },
+        onEditInDialog = { tpl ->
+          showPollTemplatesSheet = false
+          pollDialogInitialTemplate = tpl
+          showCreatePollDialog = true
+        },
+        onCreateBlankPoll = {
+          showPollTemplatesSheet = false
+          pollDialogInitialTemplate = null
+          showCreatePollDialog = true
+        },
+        onDeleteCustomTemplate = { id ->
+          customPollTemplates = PollQuickTemplateStore.deleteCustomTemplate(context, id)
+        },
+        onDismiss = { showPollTemplatesSheet = false },
+      )
+    }
   }
 
   val pollResultsTarget = remember(pollResultsTargetId, msgList) {
@@ -3776,6 +4410,21 @@ fun ChatRoomScreen(
         )
       }
     }
+  }
+
+  // Video Note Recorder Dialog (opened when holding the Video Note mode button)
+  if (showVideoNoteRecorder) {
+    VideoNoteRecorderDialog(
+      onDismiss = { showVideoNoteRecorder = false },
+      onSendRecordedVideoNote = { file, durationMs ->
+        showVideoNoteRecorder = false
+        onSendVideoNoteFile(file, durationMs)
+      },
+      onPickGalleryVideoAsCircle = { uri ->
+        showVideoNoteRecorder = false
+        onSendMediaAttachment(uri, MessageType.VIDEO_NOTE, "")
+      },
+    )
   }
 
   // Full-Screen Decrypted Image Preview
@@ -4654,6 +5303,7 @@ fun ChatRoomScreen(
         onJoinGame = onJoinChatGame,
         onPlayTicTacToe = onPlayTicTacToeCell,
         onPlayConnect4 = onPlayConnect4Column,
+        onPlayNimMove = onPlayNimMove,
         onPlayRps = onPlayRpsChoice,
         onRollDiceDuel = onRollDiceDuel,
         onRematch = { finishedSession ->
@@ -4676,6 +5326,68 @@ fun ChatRoomScreen(
         onShareSoloGameScore(playedGame, score)
       },
       onDismiss = { activeSoloChatGame = null },
+    )
+  }
+
+  if (showBookmarksSheet) {
+    ChatBookmarksSheet(
+      currentChatId = chatRoom.id,
+      bookmarks = bookmarks,
+      onInsertIntoComposer = { snippetText ->
+        val current = inputText.trimEnd()
+        val combined = if (current.isEmpty()) snippetText else "$current\n$snippetText"
+        setInputTextValue(combined)
+      },
+      onCopyText = { txt ->
+        clipboardManager.setText(AnnotatedString(txt))
+      },
+      onCreateSnippet = { title, text ->
+        scope.launch {
+          bookmarks = withContext(Dispatchers.IO) {
+            bookmarksStore.addSnippet(currentUserId, title, text)
+          }
+        }
+      },
+      onDeleteBookmark = { bookmarkId ->
+        scope.launch {
+          bookmarks = withContext(Dispatchers.IO) {
+            bookmarksStore.deleteBookmark(currentUserId, bookmarkId)
+          }
+        }
+      },
+      onDismiss = { showBookmarksSheet = false },
+    )
+  }
+
+  chatLanguagePickerMode?.let { pickerMode ->
+    val currentSelection = when (pickerMode) {
+      "VOICE" -> voiceTranscriptionLanguage
+      else -> translationLanguage
+    }
+    val pickerTitle = when (pickerMode) {
+      "VOICE" -> "Язык расшифровки голоса"
+      else -> "Язык перевода сообщений"
+    }
+    NovaLanguagePickerBottomSheet(
+      title = pickerTitle,
+      selectedLanguage = currentSelection,
+      onSelectLanguage = { chosen ->
+        when (pickerMode) {
+          "VOICE" -> {
+            onSetVoiceTranscriptionLanguage(chosen)
+            reTranscribeTargetMsg?.let { voiceMsg ->
+              onTranscribeVoiceWithLanguage(voiceMsg, chosen)
+            }
+          }
+          else -> onSetTranslationLanguage(chosen)
+        }
+        chatLanguagePickerMode = null
+        reTranscribeTargetMsg = null
+      },
+      onDismiss = {
+        chatLanguagePickerMode = null
+        reTranscribeTargetMsg = null
+      },
     )
   }
 }
@@ -4709,11 +5421,21 @@ private fun MessageRow(
   senderAvatarAnimation: AvatarAnimationStyle = AvatarAnimationStyle.NONE,
   playbackState: VoicePlaybackState,
   voiceTranscript: String? = null,
+  voiceTranscriptEntry: VoiceTranscriptEntry? = null,
+  voiceTranscriptionLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
   isTranscribingVoice: Boolean = false,
+  translationLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  translationEntry: MessageTranslationEntry? = null,
+  isTranslatingMessage: Boolean = false,
   onToggleVoicePlayback: () -> Unit,
   onSeekVoicePlayback: (Float) -> Unit = {},
   onCycleVoiceSpeed: () -> Unit = {},
+  onSetVoiceSpeed: (Float) -> Unit = {},
   onTranscribeVoice: () -> Unit = {},
+  onPickVoiceTranscriptionLanguage: () -> Unit = {},
+  onTranslateMessage: () -> Unit = {},
+  onToggleTranslationExpanded: () -> Unit = {},
+  onPickTranslationLanguage: () -> Unit = {},
   onVotePoll: (Int) -> Unit = {},
   onRetractPollVote: () -> Unit = {},
   canManagePoll: Boolean = false,
@@ -4747,6 +5469,7 @@ private fun MessageRow(
   onJoinChatGame: (String) -> Unit = {},
   onPlayTicTacToeCell: (String, Int) -> Unit = { _, _ -> },
   onPlayConnect4Column: (String, Int) -> Unit = { _, _ -> },
+  onPlayNimMove: (String, Int, Int) -> Unit = { _, _, _ -> },
   onPlayRpsChoice: (String, ChatGameEngine.RpsChoice) -> Unit = { _, _ -> },
   onRollDiceDuel: (String) -> Unit = {},
   onRematchChatGame: (ChatGameSession) -> Unit = {},
@@ -4755,6 +5478,7 @@ private fun MessageRow(
   modifier: Modifier = Modifier,
 ) {
   val msg = item.raw
+  val uiStrings = LocalNovaStrings.current
   val haptic = LocalHapticFeedback.current
   val triggerLongPress: () -> Unit = {
     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -4875,7 +5599,7 @@ private fun MessageRow(
         .graphicsLayer {
           translationX = activeOffset * 0.48f
         }
-        .padding(horizontal = 2.dp, vertical = 1.dp),
+        .padding(horizontal = if (isDirectChat) 4.dp else 2.dp, vertical = if (isDirectChat) 2.dp else 1.dp),
       horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
       verticalAlignment = Alignment.Bottom,
     ) {
@@ -4906,7 +5630,7 @@ private fun MessageRow(
       modifier = Modifier.widthIn(
         max = when {
           isChannelPost -> 360.dp
-          isDirectChat -> 334.dp
+          isDirectChat -> 320.dp
           else -> 296.dp
         },
       ),
@@ -4937,6 +5661,14 @@ private fun MessageRow(
         } else {
           val stickerInteraction = remember(msg.id) { MutableInteractionSource() }
           var stickerTapPulse by remember(msg.id) { mutableIntStateOf(0) }
+          val lottieRawJson = remember(msg.mediaInlineBase64) {
+            if (StickerLottieValidator.isLottieInlineBase64(msg.mediaInlineBase64)) {
+              StickerLottieValidator.decodeLottieJson(msg.mediaInlineBase64)
+            } else {
+              null
+            }
+          }
+          var isLottiePlaying by remember(msg.id) { mutableStateOf(true) }
           Box(
             modifier = Modifier
               .bubbleTapSpring(
@@ -4950,7 +5682,11 @@ private fun MessageRow(
                 indication = null,
                 onClick = {
                   stickerTapPulse++
-                  onLongPressOrReact()
+                  if (lottieRawJson != null) {
+                    isLottiePlaying = !isLottiePlaying
+                  } else {
+                    onLongPressOrReact()
+                  }
                 },
                 onLongClick = {
                   stickerTapPulse++
@@ -4962,7 +5698,17 @@ private fun MessageRow(
             val customEmojiItem = remember(msg.stickerId, item.text) {
               NovaStickerCatalog.decodeCustomEmojiToken(msg.stickerId, item.text)
             }
-            if (msg.mediaUrl.isNotBlank() && msg.mediaUrl != "inline://sticker") {
+            if (lottieRawJson != null) {
+              NovaLottieStickerArtwork(
+                rawJson = lottieRawJson,
+                label = item.text,
+                size = 156.dp,
+                isPlaying = isLottiePlaying,
+                showBadge = true,
+                frameless = true,
+                modifier = Modifier.testTag("chat_lottie_sticker_${msg.id}"),
+              )
+            } else if (msg.mediaUrl.isNotBlank() && msg.mediaUrl != "inline://sticker") {
               NovaRemoteStickerArtwork(
                 imageUrl = msg.mediaUrl,
                 label = item.text,
@@ -4996,9 +5742,22 @@ private fun MessageRow(
       } else {
         val bubbleInteraction = remember(msg.id) { MutableInteractionSource() }
         var bubbleTapPulse by remember(msg.id) { mutableIntStateOf(0) }
+        val useBubbleLiquidGlass = isDirectChat && LocalNovaLiquidGlassEnabled.current
+        val isDarkBubble = com.example.ui.components.isNovaDarkSurface()
+        val bubbleGlassAlpha = when {
+          isMine && isDarkBubble -> 0.48f
+          isMine -> 0.62f
+          isDarkBubble -> 0.36f
+          else -> 0.54f
+        }
         val bubbleBorder = when {
           hasHighlightBorder -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-          !isMine && !isDirectChat -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+          useBubbleLiquidGlass -> rememberLiquidGlassBorder(
+            accentColor = if (isMine) MaterialTheme.colorScheme.primary else NovaCyan,
+            highlighted = false,
+            width = 0.65.dp,
+          )
+          !isMine && !isDirectChat -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
           bubbleTransparency -> BorderStroke(0.5.dp, Color.White.copy(alpha = 0.25f))
           else -> null
         }
@@ -5012,12 +5771,17 @@ private fun MessageRow(
           cornerRadiusDp = effectiveCornerDp,
           tailStyle = bubbleTailStyle,
         )
+        val effectiveBubbleColor = when {
+          outgoingGradientBrush != null -> Color.Transparent
+          useBubbleLiquidGlass -> bubbleColor.copy(alpha = bubbleGlassAlpha)
+          else -> bubbleColor
+        }
         Surface(
-          color = if (outgoingGradientBrush != null) Color.Transparent else bubbleColor,
+          color = effectiveBubbleColor,
           shape = bubbleSurfaceShape,
           border = bubbleBorder,
-          tonalElevation = if (isMine) 0.dp else if (isDirectChat) 1.5.dp else 1.dp,
-          shadowElevation = if (isDirectChat) 0.5.dp else 0.dp,
+          tonalElevation = if (useBubbleLiquidGlass || isMine) 0.dp else if (isDirectChat) 1.5.dp else 1.dp,
+          shadowElevation = if (useBubbleLiquidGlass) 0.dp else if (isDirectChat) 0.5.dp else 0.dp,
           modifier = Modifier
             .bubbleTapSpring(
               interactionSource = bubbleInteraction,
@@ -5028,12 +5792,16 @@ private fun MessageRow(
             .novaBubbleTailDecoration(
               isMine = isMine,
               tailStyle = bubbleTailStyle,
-              solidColor = bubbleColor,
+              solidColor = if (useBubbleLiquidGlass) bubbleColor.copy(alpha = bubbleGlassAlpha) else bubbleColor,
               gradientBrush = outgoingGradientBrush,
             )
             .let { baseMod ->
               if (outgoingGradientBrush != null) {
-                baseMod.background(brush = outgoingGradientBrush, shape = bubbleSurfaceShape)
+                baseMod.background(
+                  brush = outgoingGradientBrush,
+                  shape = bubbleSurfaceShape,
+                  alpha = if (useBubbleLiquidGlass) (if (isDarkBubble) 0.56f else 0.72f) else 1f,
+                )
               } else {
                 baseMod
               }
@@ -5052,10 +5820,38 @@ private fun MessageRow(
             )
             .testTag("message_bubble_${msg.id}"),
         ) {
+          val bubbleMsgType = MessageType.fromRaw(msg.messageType)
+          val isOverlayImageBubble = bubbleMsgType == MessageType.IMAGE &&
+            !isBlockedSender &&
+            !(!isMine && showIncomingSenderName) &&
+            msg.forwardedFromName.isBlank() &&
+            msg.replyToPreview.isBlank() &&
+            msg.replyToMessageId.isBlank()
           Column(
             modifier = Modifier
+              .then(
+                if (useBubbleLiquidGlass) {
+                  Modifier.novaLiquidGlassSheen(
+                    accentColor = if (isMine) MaterialTheme.colorScheme.primary else NovaCyan,
+                    intensity = if (isMine) 0.42f else 0.55f,
+                  )
+                } else {
+                  Modifier
+                },
+              )
               .animateContentSize(animationSpec = NovaMotion.bubbleContentSizeSpring())
-              .padding(horizontal = 13.dp, vertical = 8.dp),
+              .padding(
+                horizontal = when {
+                  isOverlayImageBubble -> 3.dp
+                  isDirectChat -> 15.dp
+                  else -> 14.dp
+                },
+                vertical = when {
+                  isOverlayImageBubble -> 3.dp
+                  isDirectChat -> 10.dp
+                  else -> 9.dp
+                },
+              ),
           ) {
             if (!isMine && showIncomingSenderName) {
               Text(
@@ -5132,14 +5928,21 @@ private fun MessageRow(
                         overflow = TextOverflow.Ellipsis,
                       )
                     }
+                    val quoteBodyStyle = MaterialTheme.typography.bodySmall.let { base ->
+                      val scale = globalFontScale.coerceIn(0.80f, 1.50f)
+                      base.copy(
+                        fontSize = base.fontSize * scale,
+                        lineHeight = base.lineHeight * scale,
+                      )
+                    }
                     Text(
                       text = buildHighlightedText(
-                        msg.replyToPreview.ifBlank { "Сообщение" },
+                        msg.replyToPreview.ifBlank { uiStrings.messageInputPlaceholder },
                         searchQuery,
                         if (isMine) Color.White.copy(alpha = 0.25f) else NovaCyan.copy(alpha = 0.25f),
                         if (isMine) Color.White else MaterialTheme.colorScheme.primary,
                       ),
-                      style = MaterialTheme.typography.bodySmall,
+                      style = quoteBodyStyle,
                       color = if (isMine) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
@@ -5152,7 +5955,7 @@ private fun MessageRow(
             val resolvedType = MessageType.fromRaw(msg.messageType)
             if (isBlockedSender) {
               Text(
-                text = "Сообщение от заблокированного пользователя",
+                text = uiStrings.blockedUserMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
               )
@@ -5163,11 +5966,16 @@ private fun MessageRow(
                 textColor = textColor,
                 playbackState = playbackState,
                 transcript = voiceTranscript,
+                transcriptEntry = voiceTranscriptEntry,
+                transcriptionLanguage = voiceTranscriptionLanguage,
                 isTranscribing = isTranscribingVoice,
+                fontScaleMultiplier = fontScale.multiplier * globalFontScale.coerceIn(0.80f, 1.50f),
                 onTogglePlayback = onToggleVoicePlayback,
                 onSeekPlayback = onSeekVoicePlayback,
                 onCycleSpeed = onCycleVoiceSpeed,
+                onSetSpeed = onSetVoiceSpeed,
                 onTranscribe = onTranscribeVoice,
+                onPickTranscriptionLanguage = onPickVoiceTranscriptionLanguage,
                 onLongPress = triggerLongPress,
               )
             } else if (resolvedType == MessageType.VIDEO_NOTE) {
@@ -5204,6 +6012,7 @@ private fun MessageRow(
                 onJoinGame = onJoinChatGame,
                 onPlayTicTacToe = onPlayTicTacToeCell,
                 onPlayConnect4 = onPlayConnect4Column,
+                onPlayNimMove = onPlayNimMove,
                 onPlayRps = onPlayRpsChoice,
                 onRollDiceDuel = onRollDiceDuel,
                 onRematch = onRematchChatGame,
@@ -5225,6 +6034,55 @@ private fun MessageRow(
                 isMusicPlaying = isMusicPlaying,
                 musicProgressFraction = musicProgressFraction,
                 onPlayAudioAttachment = onPlayChatAudioMessage,
+                imageOverlayFooter = if (isOverlayImageBubble) {
+                  {
+                    Surface(
+                      color = Color.Black.copy(alpha = 0.56f),
+                      shape = RoundedCornerShape(50),
+                      modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                      ) {
+                        if (timeLabel.isNotBlank()) {
+                          Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                          )
+                        }
+                        if (isMine) {
+                          val resolvedStatus = msg.resolveDeliveryStatus(currentUserId, item.isPendingWrite)
+                          val statusIcon = when {
+                            item.isPendingWrite -> Icons.Filled.Schedule
+                            resolvedStatus == MessageDeliveryStatus.SENT -> Icons.Filled.Done
+                            else -> Icons.Filled.DoneAll
+                          }
+                          val statusTint = when {
+                            item.isPendingWrite -> Color.White.copy(alpha = 0.65f)
+                            resolvedStatus == MessageDeliveryStatus.SENT -> Color.White.copy(alpha = 0.85f)
+                            resolvedStatus == MessageDeliveryStatus.DELIVERED -> Color.White.copy(alpha = 0.95f)
+                            else -> if (isDark) TelegramReadTickDark else NovaCyan
+                          }
+                          Icon(
+                            imageVector = statusIcon,
+                            contentDescription = if (item.isPendingWrite) "Отправляется" else resolvedStatus.labelRu,
+                            tint = statusTint,
+                            modifier = Modifier
+                              .size(14.dp)
+                              .testTag("message_status_${msg.id}"),
+                          )
+                        }
+                      }
+                    }
+                  }
+                } else {
+                  null
+                },
               )
             } else {
               val pureEmojis = remember(item.text, searchQuery) {
@@ -5238,7 +6096,7 @@ private fun MessageRow(
                   modifier = Modifier.testTag("animated_emoji_message_${msg.id}"),
                 )
               } else {
-                val effectiveMultiplier = fontScale.multiplier * globalFontScale.coerceIn(0.85f, 1.4f)
+                val effectiveMultiplier = fontScale.multiplier * globalFontScale.coerceIn(0.80f, 1.50f)
                 val scaledStyle = MaterialTheme.typography.bodyLarge.copy(
                   fontSize = MaterialTheme.typography.bodyLarge.fontSize * effectiveMultiplier,
                   lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * effectiveMultiplier,
@@ -5257,6 +6115,156 @@ private fun MessageRow(
               }
             }
 
+            val canTranslateTextBubble =
+              !isBlockedSender &&
+                !isMine &&
+                resolvedType == MessageType.TEXT &&
+                item.text.isNotBlank()
+            if (canTranslateTextBubble || isTranslatingMessage || translationEntry != null) {
+              Spacer(modifier = Modifier.height(6.dp))
+              if (isTranslatingMessage) {
+                Surface(
+                  color = if (isMine) Color.White.copy(alpha = 0.14f)
+                  else MaterialTheme.colorScheme.surfaceContainerHigh,
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("translating_message_indicator_${msg.id}"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(13.dp),
+                      strokeWidth = 1.6.dp,
+                      color = NovaCyan,
+                    )
+                    Text(
+                      text = "Перевод на ${translationLanguage.nativeName}...",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              } else if (translationEntry != null && translationEntry.isExpanded) {
+                Surface(
+                  color = if (isMine) Color.White.copy(alpha = 0.14f)
+                  else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(
+                    width = 0.75.dp,
+                    color = if (translationEntry.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                    else NovaCyan.copy(alpha = 0.32f),
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("translated_message_block_${msg.id}"),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                          .minimumInteractiveComponentSize()
+                          .clip(RoundedCornerShape(8.dp))
+                          .clickable(onClick = onPickTranslationLanguage)
+                          .padding(horizontal = 4.dp, vertical = 2.dp)
+                          .testTag("translated_message_lang_${msg.id}"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Filled.Translate,
+                          contentDescription = "Выбрать язык перевода",
+                          tint = if (translationEntry.isError) MaterialTheme.colorScheme.error else NovaCyan,
+                          modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                          text = "${translationEntry.targetLanguage.flagEmoji} ${translationEntry.targetLanguage.nativeName}",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = FontWeight.SemiBold,
+                          color = if (translationEntry.isError) MaterialTheme.colorScheme.error else NovaCyan,
+                        )
+                      }
+                      Text(
+                        text = if (translationEntry.isError) uiStrings.retryLabel else uiStrings.hideTranslationLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                          .minimumInteractiveComponentSize()
+                          .clip(RoundedCornerShape(8.dp))
+                          .clickable {
+                            if (translationEntry.isError) onTranslateMessage() else onToggleTranslationExpanded()
+                          }
+                          .padding(horizontal = 6.dp, vertical = 2.dp)
+                          .testTag("toggle_translated_message_${msg.id}"),
+                      )
+                    }
+                    val translatedMultiplier = fontScale.multiplier * globalFontScale.coerceIn(0.80f, 1.50f)
+                    val scaledTranslatedStyle = MaterialTheme.typography.bodyMedium.copy(
+                      fontSize = MaterialTheme.typography.bodyMedium.fontSize * translatedMultiplier,
+                      lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * translatedMultiplier,
+                    )
+                    Text(
+                      text = translationEntry.translatedText,
+                      style = scaledTranslatedStyle,
+                      color = if (translationEntry.isError) MaterialTheme.colorScheme.error else textColor,
+                    )
+                  }
+                }
+              } else if (canTranslateTextBubble) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                      .minimumInteractiveComponentSize()
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+                      .clickable {
+                        if (translationEntry != null && translationEntry.targetLanguage == translationLanguage && !translationEntry.isError) {
+                          onToggleTranslationExpanded()
+                        } else {
+                          onTranslateMessage()
+                        }
+                      }
+                      .padding(horizontal = 8.dp, vertical = 4.dp)
+                      .testTag("translate_message_inline_${msg.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Translate,
+                      contentDescription = uiStrings.translateButtonLabel,
+                      tint = NovaCyan,
+                      modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                      text = if (translationEntry != null && !translationEntry.isError) {
+                        "${uiStrings.translateButtonLabel} (${translationEntry.targetLanguage.code.uppercase()})"
+                      } else {
+                        "${uiStrings.translateButtonLabel} • ${translationLanguage.code.uppercase()}"
+                      },
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color = NovaCyan,
+                    )
+                  }
+                }
+              }
+            }
+
+            if (!isOverlayImageBubble) {
             Spacer(modifier = Modifier.height(3.dp))
             Row(
               modifier = Modifier.align(Alignment.End),
@@ -5316,14 +6324,6 @@ private fun MessageRow(
                   )
                 }
               }
-              if (msg.encrypted) {
-                Icon(
-                  Icons.Filled.Lock,
-                  contentDescription = "E2EE",
-                  tint = if (isMine) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(10.dp),
-                )
-              }
               AnimatedVisibility(
                 visible = msg.edited,
                 enter = NovaMotion.bubbleSubItemEnter(perfConfig),
@@ -5370,6 +6370,7 @@ private fun MessageRow(
                     .testTag("message_status_${msg.id}"),
                 )
               }
+            }
             }
           }
         }
@@ -5679,7 +6680,7 @@ private fun VoiceRecordingComposerInfo(
         if (isHoldGesture) {
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "← Отмена",
+            text = "← Отмена • ↑ Замок",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -5705,13 +6706,19 @@ private fun VoiceMessageBubbleContent(
   textColor: Color,
   playbackState: VoicePlaybackState,
   transcript: String? = null,
+  transcriptEntry: VoiceTranscriptEntry? = null,
+  transcriptionLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
   isTranscribing: Boolean = false,
+  fontScaleMultiplier: Float = 1.0f,
   onTogglePlayback: () -> Unit,
   onSeekPlayback: (Float) -> Unit = {},
   onCycleSpeed: () -> Unit = {},
+  onSetSpeed: (Float) -> Unit = {},
   onTranscribe: () -> Unit = {},
+  onPickTranscriptionLanguage: () -> Unit = {},
   onLongPress: (() -> Unit)? = null,
 ) {
+  val uiStrings = LocalNovaStrings.current
   val msg = message.raw
   val isActive = playbackState.activeMessageId == msg.id
   val isLoading = isActive && playbackState.isLoading
@@ -5778,10 +6785,11 @@ private fun VoiceMessageBubbleContent(
             .testTag("voice_waveform_${msg.id}"),
         )
         Spacer(modifier = Modifier.height(6.dp))
-        val labelMs = if (isActive && playbackState.currentPositionMs > 0L) {
-          playbackState.currentPositionMs
+        val totalMs = if (isActive && playbackState.durationMs > 0L) playbackState.durationMs else msg.mediaDurationMs
+        val durationLabel = if (isActive && playbackState.currentPositionMs > 0L) {
+          "${VoicePlayerManager.formatDuration(playbackState.currentPositionMs)} / ${VoicePlayerManager.formatDuration(totalMs)}"
         } else {
-          msg.mediaDurationMs
+          VoicePlayerManager.formatDuration(totalMs)
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -5796,8 +6804,8 @@ private fun VoiceMessageBubbleContent(
             )
           }
           Text(
-            text = VoicePlayerManager.formatDuration(labelMs),
-            style = MaterialTheme.typography.labelSmall,
+            text = durationLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
             color = if (isMine) Color.White.copy(alpha = 0.9f) else textColor.copy(alpha = 0.85f),
           )
@@ -5856,11 +6864,11 @@ private fun VoiceMessageBubbleContent(
               }
               Text(
                 text = when {
-                  isTranscribing -> "Текст..."
-                  isErrorTranscript -> "Повторить"
-                  !transcript.isNullOrBlank() && transcriptExpanded -> "Скрыть"
-                  !transcript.isNullOrBlank() -> "Текст"
-                  else -> "Текст"
+                  isTranscribing -> "${uiStrings.voiceTranscribeBtn}..."
+                  isErrorTranscript -> uiStrings.retryLabel
+                  !transcript.isNullOrBlank() && transcriptExpanded -> uiStrings.hideLabel
+                  !transcript.isNullOrBlank() -> uiStrings.voiceTranscribeBtn
+                  else -> uiStrings.voiceTranscribeBtn
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isMine) Color.White else MaterialTheme.colorScheme.primary,
@@ -5868,11 +6876,71 @@ private fun VoiceMessageBubbleContent(
               )
             }
           }
+          Surface(
+            color = if (isMine) Color.White.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(10.dp))
+              .clickable(enabled = !isTranscribing, onClick = onPickTranscriptionLanguage)
+              .testTag("voice_transcript_lang_${msg.id}"),
+          ) {
+            Text(
+              text = "${transcriptionLanguage.flagEmoji} ${transcriptionLanguage.code.uppercase()}",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            )
+          }
+        }
+        if (isActive) {
+          Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            VoicePlayerManager.SPEED_OPTIONS.forEach { spd ->
+              val label = VoicePlayerManager.formatSpeedLabel(spd)
+              val selected = kotlin.math.abs(playbackState.playbackSpeed - spd) < 0.08f
+              Surface(
+                color = when {
+                  selected && isMine -> Color.White
+                  selected -> MaterialTheme.colorScheme.primary
+                  isMine -> Color.White.copy(alpha = 0.16f)
+                  else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable { onSetSpeed(spd) }
+                  .testTag("voice_speed_chip_${msg.id}_$label"),
+              ) {
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  color = when {
+                    selected && isMine -> MaterialTheme.colorScheme.primary
+                    selected -> MaterialTheme.colorScheme.onPrimary
+                    isMine -> Color.White.copy(alpha = 0.9f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+              }
+            }
+          }
         }
       }
     }
 
     if (!transcript.isNullOrBlank() && transcriptExpanded) {
+      val summaryScope = rememberCoroutineScope()
+      var summaryText by remember(msg.id, transcript) { mutableStateOf<String?>(null) }
+      var isSummarizing by remember(msg.id, transcript) { mutableStateOf(false) }
+      var summaryError by remember(msg.id, transcript) { mutableStateOf<String?>(null) }
+
       Surface(
         color = if (isMine) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(12.dp),
@@ -5882,19 +6950,121 @@ private fun VoiceMessageBubbleContent(
       ) {
         Column(
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-          verticalArrangement = Arrangement.spacedBy(3.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Text(
-            text = "Расшифровка SpeakAI",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isMine) Color.White.copy(alpha = 0.8f) else NovaCyan,
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            val activeTranscriptLang = transcriptEntry?.targetLanguage ?: transcriptionLanguage
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${uiStrings.voiceTranscriptHeader} • ${activeTranscriptLang.flagEmoji} ${activeTranscriptLang.nativeName}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isMine) Color.White.copy(alpha = 0.85f) else NovaCyan,
+              )
+              val detectedSrc = transcriptEntry?.detectedLanguage
+              if (!detectedSrc.isNullOrBlank()) {
+                Text(
+                  text = "$detectedSrc → ${activeTranscriptLang.nativeName}",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  color = if (isMine) Color.White.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            if (transcript.trim().length >= 24 && !isErrorTranscript && summaryText == null) {
+              Surface(
+                color = if (isMine) Color.White.copy(alpha = 0.2f) else NovaCyan.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(50),
+                onClick = {
+                  if (isSummarizing) return@Surface
+                  isSummarizing = true
+                  summaryError = null
+                  summaryScope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                      ChatAiReplyService.summarizeVoiceTranscript(transcript)
+                    }
+                    isSummarizing = false
+                    res.fold(
+                      onSuccess = { summaryText = it },
+                      onFailure = { summaryError = it.localizedMessage ?: "Не удалось создать резюме" },
+                    )
+                  }
+                },
+                modifier = Modifier
+                  .heightIn(min = 48.dp)
+                  .testTag("voice_summarize_${msg.id}"),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                  if (isSummarizing) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(12.dp),
+                      strokeWidth = 1.5.dp,
+                      color = if (isMine) Color.White else NovaCyan,
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Filled.AutoAwesome,
+                      contentDescription = null,
+                      tint = if (isMine) Color.White else NovaCyan,
+                      modifier = Modifier.size(12.dp),
+                    )
+                  }
+                  Text(
+                    text = if (isSummarizing) uiStrings.voiceAnalyzingLabel else uiStrings.voiceAiSummaryBtn,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMine) Color.White else NovaCyan,
+                  )
+                }
+              }
+            }
+          }
+          val clampedVoiceScale = fontScaleMultiplier.coerceIn(0.80f, 1.65f)
+          val scaledVoiceBodyStyle = MaterialTheme.typography.bodySmall.copy(
+            fontSize = MaterialTheme.typography.bodySmall.fontSize * clampedVoiceScale,
+            lineHeight = MaterialTheme.typography.bodySmall.lineHeight * clampedVoiceScale,
           )
           Text(
             text = transcript,
-            style = MaterialTheme.typography.bodySmall,
+            style = scaledVoiceBodyStyle,
             color = if (isMine) Color.White else textColor,
           )
+          if (summaryText != null) {
+            Surface(
+              color = if (isMine) Color.Black.copy(alpha = 0.22f) else NovaCyan.copy(alpha = 0.12f),
+              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("voice_summary_result_${msg.id}"),
+            ) {
+              Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(
+                  text = uiStrings.voiceSummaryTitle,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isMine) Color.White else NovaCyan,
+                )
+                Text(
+                  text = summaryText.orEmpty(),
+                  style = scaledVoiceBodyStyle,
+                  color = if (isMine) Color.White.copy(alpha = 0.95f) else textColor,
+                )
+              }
+            }
+          } else if (summaryError != null) {
+            Text(
+              text = summaryError.orEmpty(),
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isMine) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.error,
+            )
+          }
         }
       }
     }

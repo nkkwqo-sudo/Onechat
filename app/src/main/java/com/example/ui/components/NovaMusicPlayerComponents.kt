@@ -17,10 +17,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -57,6 +59,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
@@ -170,43 +173,29 @@ fun TelegramMusicMiniBar(
 ) {
   val active = playerState.activeTrack ?: return
   val accentColor by animateColorAsState(
-    targetValue = Color(active.coverColorSeed),
-    animationSpec = tween(durationMillis = 360),
+    targetValue = MaterialTheme.colorScheme.primary,
+    animationSpec = tween(durationMillis = 220),
     label = "mini_bar_accent",
   )
   val smoothProgress by animateFloatAsState(
     targetValue = playerState.progressFraction,
-    animationSpec = tween(durationMillis = 90, easing = LinearEasing),
+    animationSpec = tween(durationMillis = 120, easing = LinearEasing),
     label = "mini_bar_progress",
   )
   val barInteraction = remember { MutableInteractionSource() }
-  val prevInteraction = remember { MutableInteractionSource() }
   val playInteraction = remember { MutableInteractionSource() }
-  val nextInteraction = remember { MutableInteractionSource() }
   val speedInteraction = remember { MutableInteractionSource() }
   val closeInteraction = remember { MutableInteractionSource() }
 
-  val pulseTransition = rememberInfiniteTransition(label = "mini_bar_disc")
-  val discScale by pulseTransition.animateFloat(
-    initialValue = 0.94f,
-    targetValue = if (playerState.isPlaying) 1.07f else 0.96f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 850, easing = LinearEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "mini_bar_disc_scale",
-  )
-
   Surface(
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    shape = RoundedCornerShape(14.dp),
-    tonalElevation = 4.dp,
-    shadowElevation = 4.dp,
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+    shape = RoundedCornerShape(12.dp),
+    tonalElevation = 2.dp,
+    shadowElevation = 2.dp,
+    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier = modifier
       .fillMaxWidth()
-      .discordPressScale(barInteraction, pressedScale = 0.985f)
-      .clip(RoundedCornerShape(14.dp))
+      .clip(RoundedCornerShape(12.dp))
       .clickable(
         interactionSource = barInteraction,
         indication = androidx.compose.material3.ripple(),
@@ -218,156 +207,55 @@ fun TelegramMusicMiniBar(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+          .padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Row(
-          modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onExpand)
-            .testTag("mini_music_expand_area"),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Box(
-            modifier = Modifier
-              .size(34.dp)
-              .graphicsLayer {
-                scaleX = discScale
-                scaleY = discScale
-              }
-              .clip(CircleShape)
-              .background(
-                Brush.linearGradient(
-                  listOf(accentColor, accentColor.copy(alpha = 0.6f)),
-                ),
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            AnimatedContent(
-              targetState = playerState.isPlaying,
-              transitionSpec = {
-                (scaleIn(initialScale = 0.65f) + fadeIn(tween(140))) togetherWith
-                  (scaleOut(targetScale = 0.65f) + fadeOut(tween(100)))
-              },
-              label = "mini_bar_icon_morph",
-            ) { playing ->
-              Icon(
-                imageVector = if (playing) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
-
-          AnimatedContent(
-            targetState = active,
-            contentKey = { it.id },
-            transitionSpec = {
-              (slideInHorizontally(initialOffsetX = { it / 6 }) + fadeIn(tween(180))) togetherWith
-                (slideOutHorizontally(targetOffsetX = { -it / 6 }) + fadeOut(tween(120)))
-            },
-            label = "mini_bar_track_info",
-            modifier = Modifier.weight(1f),
-          ) { curTrack ->
-            Column {
-              Text(
-                text = curTrack.title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Text(
-                text = curTrack.artist,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          MusicVisualizerBars(
-            isPlaying = playerState.isPlaying,
-            accentColor = accentColor,
-            barCount = 4,
-            maxHeight = 18.dp,
-          )
-        }
-
-        IconButton(
-          onClick = onPrevious,
-          interactionSource = prevInteraction,
-          modifier = Modifier
-            .discordPressScale(prevInteraction, pressedScale = 0.85f)
-            .testTag("mini_music_prev"),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.SkipPrevious,
-            contentDescription = "Предыдущий трек",
-            modifier = Modifier.size(20.dp),
-          )
-        }
-
         IconButton(
           onClick = onTogglePlayPause,
           interactionSource = playInteraction,
-          modifier = Modifier
-            .discordPressScale(playInteraction, pressedScale = 0.85f)
-            .testTag("mini_music_play_pause"),
+          modifier = Modifier.testTag("mini_music_play_pause"),
         ) {
-          Box(
-            modifier = Modifier
-              .size(36.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-          ) {
-            AnimatedContent(
-              targetState = Pair(playerState.isLoading, playerState.isPlaying),
-              transitionSpec = {
-                (scaleIn(initialScale = 0.55f, animationSpec = NovaMotion.discordPopSpring()) + fadeIn(tween(140))) togetherWith
-                  (scaleOut(targetScale = 0.55f) + fadeOut(tween(100)))
-              },
-              label = "mini_play_pause_morph",
-            ) { (loading, playing) ->
-              if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-              } else {
-                Icon(
-                  imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                  contentDescription = if (playing) "Пауза" else "Воспроизвести",
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(22.dp),
-                )
-              }
-            }
+          if (playerState.isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+          } else {
+            Icon(
+              imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+              contentDescription = if (playerState.isPlaying) "Пауза" else "Воспроизвести",
+              tint = accentColor,
+              modifier = Modifier.size(26.dp),
+            )
           }
         }
 
-        IconButton(
-          onClick = onNext,
-          interactionSource = nextInteraction,
+        Column(
           modifier = Modifier
-            .discordPressScale(nextInteraction, pressedScale = 0.85f)
-            .testTag("mini_music_next"),
+            .weight(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onExpand)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag("mini_music_expand_area"),
         ) {
-          Icon(
-            imageVector = Icons.Filled.SkipNext,
-            contentDescription = "Следующий трек",
-            modifier = Modifier.size(20.dp),
+          Text(
+            text = active.title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = active.artist,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
 
         Surface(
-          color = MaterialTheme.colorScheme.primaryContainer,
+          color = Color.Transparent,
           shape = RoundedCornerShape(50),
           modifier = Modifier
             .minimumInteractiveComponentSize()
-            .discordPressScale(speedInteraction, pressedScale = 0.90f)
             .clip(RoundedCornerShape(50))
             .clickable(
               interactionSource = speedInteraction,
@@ -380,23 +268,21 @@ fun TelegramMusicMiniBar(
             text = NovaMusicPlayerManager.formatSpeedLabel(playerState.playbackSpeed),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            color = if (playerState.playbackSpeed > 1.05f) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
           )
         }
 
         IconButton(
           onClick = onClose,
           interactionSource = closeInteraction,
-          modifier = Modifier
-            .discordPressScale(closeInteraction, pressedScale = 0.85f)
-            .testTag("mini_music_close_button"),
+          modifier = Modifier.testTag("mini_music_close_button"),
         ) {
           Icon(
             imageVector = Icons.Filled.Close,
             contentDescription = "Остановить и закрыть плеер",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(19.dp),
           )
         }
       }
@@ -404,10 +290,10 @@ fun TelegramMusicMiniBar(
       LinearProgressIndicator(
         progress = { smoothProgress },
         color = accentColor,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         modifier = Modifier
           .fillMaxWidth()
-          .height(2.5.dp),
+          .height(2.dp),
       )
     }
   }
@@ -437,13 +323,19 @@ fun NovaMusicPlayerScreen(
   onDeletePlaylist: (String) -> Unit,
   onResolveCoverArt: (NovaMusicTrack) -> Bitmap? = { null },
   onSelectEqPreset: (MusicEqPreset) -> Unit = {},
+  onSetCustomEqBand: (Int, Float) -> Unit = { _, _ -> },
+  onSetCrossfadeSeconds: (Int) -> Unit = {},
   onSetSleepTimerMinutes: (Int?) -> Unit = {},
   onToggleStopAfterTrack: () -> Unit = {},
   onStopPlayback: (() -> Unit)? = null,
   isDarkTheme: Boolean = false,
   onToggleDarkTheme: (() -> Unit)? = null,
+  onBack: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
+  if (onBack != null) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
+  }
   val topIconScale by animateFloatAsState(
     targetValue = if (playerState.isPlaying) 1.08f else 1.0f,
     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
@@ -457,6 +349,19 @@ fun NovaMusicPlayerScreen(
         colors = TopAppBarDefaults.topAppBarColors(
           containerColor = MaterialTheme.colorScheme.surface,
         ),
+        navigationIcon = {
+          if (onBack != null) {
+            IconButton(
+              onClick = onBack,
+              modifier = Modifier.testTag("music_player_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Закрыть плеер",
+              )
+            }
+          }
+        },
         title = {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -577,6 +482,8 @@ fun NovaMusicPlayerScreen(
         onResolveCoverArt = onResolveCoverArt,
         availableChats = emptyList(),
         onSelectEqPreset = onSelectEqPreset,
+        onSetCustomEqBand = onSetCustomEqBand,
+        onSetCrossfadeSeconds = onSetCrossfadeSeconds,
         onSetSleepTimerMinutes = onSetSleepTimerMinutes,
         onToggleStopAfterTrack = onToggleStopAfterTrack,
         onStopPlayback = onStopPlayback,
@@ -619,6 +526,8 @@ fun NovaMusicPlayerSheet(
   onResolveCoverArt: (NovaMusicTrack) -> Bitmap? = { null },
   availableChats: List<ChatRoom> = emptyList(),
   onSelectEqPreset: (MusicEqPreset) -> Unit = {},
+  onSetCustomEqBand: (Int, Float) -> Unit = { _, _ -> },
+  onSetCrossfadeSeconds: (Int) -> Unit = {},
   onSetSleepTimerMinutes: (Int?) -> Unit = {},
   onToggleStopAfterTrack: () -> Unit = {},
   onShareTrackToChat: ((NovaMusicTrack, ChatRoom) -> Unit)? = null,
@@ -665,6 +574,8 @@ fun NovaMusicPlayerSheet(
         onResolveCoverArt = onResolveCoverArt,
         availableChats = availableChats,
         onSelectEqPreset = onSelectEqPreset,
+        onSetCustomEqBand = onSetCustomEqBand,
+        onSetCrossfadeSeconds = onSetCrossfadeSeconds,
         onSetSleepTimerMinutes = onSetSleepTimerMinutes,
         onToggleStopAfterTrack = onToggleStopAfterTrack,
         onShareTrackToChat = onShareTrackToChat,
@@ -706,6 +617,8 @@ private fun NovaMusicPlayerBody(
   onResolveCoverArt: (NovaMusicTrack) -> Bitmap? = { null },
   availableChats: List<ChatRoom> = emptyList(),
   onSelectEqPreset: (MusicEqPreset) -> Unit = {},
+  onSetCustomEqBand: (Int, Float) -> Unit = { _, _ -> },
+  onSetCrossfadeSeconds: (Int) -> Unit = {},
   onSetSleepTimerMinutes: (Int?) -> Unit = {},
   onToggleStopAfterTrack: () -> Unit = {},
   onStopPlayback: (() -> Unit)? = null,
@@ -932,62 +845,18 @@ private fun NovaMusicPlayerBody(
 
               val seedAccent by animateColorAsState(
                 targetValue = Color(active.coverColorSeed),
-                animationSpec = tween(durationMillis = 420),
+                animationSpec = tween(durationMillis = 320),
                 label = "music_seed_accent",
               )
-              val discAngle = remember(active.id) { Animatable(0f) }
-              var wasDiscSpinning by remember(active.id) { mutableStateOf(false) }
-              LaunchedEffect(playerState.isPlaying, active.id, perf.enablePulseAnimations) {
-                if (!perf.enablePulseAnimations) return@LaunchedEffect
-                if (playerState.isPlaying) {
-                  wasDiscSpinning = true
-                  var lastFrameMs = 0L
-                  while (isActive) {
-                    val frameMs = withInfiniteAnimationFrameMillis { it }
-                    if (lastFrameMs != 0L) {
-                      val dtSec = ((frameMs - lastFrameMs).coerceIn(0L, 64L)) / 1000f
-                      val next = (discAngle.value + 28f * dtSec) % 36000f
-                      discAngle.snapTo(next)
-                    }
-                    lastFrameMs = frameMs
-                  }
-                } else if (wasDiscSpinning) {
-                  wasDiscSpinning = false
-                  discAngle.animateTo(
-                    targetValue = discAngle.value + 16f,
-                    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                  )
-                }
-              }
-
-              val haloTransition = rememberInfiniteTransition(label = "music_halo_pulse")
-              val rawHaloPulse by haloTransition.animateFloat(
-                initialValue = 0.96f,
-                targetValue = 1.06f,
-                animationSpec = infiniteRepeatable(
-                  animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-                  repeatMode = RepeatMode.Reverse,
-                ),
-                label = "music_halo_pulse_val",
-              )
-              val haloScale by animateFloatAsState(
-                targetValue = if (playerState.isPlaying && perf.enablePulseAnimations) rawHaloPulse else 0.96f,
-                animationSpec = tween(durationMillis = 260),
-                label = "music_halo_scale_smooth",
-              )
-              val haloAlpha by animateFloatAsState(
-                targetValue = if (playerState.isPlaying) 0.58f else 0.18f,
-                animationSpec = tween(durationMillis = 360),
-                label = "music_halo_alpha",
-              )
               val coverLiftScale by animateFloatAsState(
-                targetValue = if (playerState.isPlaying) 1f else 0.91f,
+                targetValue = if (playerState.isPlaying) 1f else 0.94f,
                 animationSpec = spring(
-                  dampingRatio = Spring.DampingRatioMediumBouncy,
-                  stiffness = Spring.StiffnessLow,
+                  dampingRatio = Spring.DampingRatioNoBouncy,
+                  stiffness = Spring.StiffnessMediumLow,
                 ),
                 label = "music_cover_lift",
               )
+              var showAudioSettings by remember(active.id) { mutableStateOf(false) }
               val favoriteBounce by animateFloatAsState(
                 targetValue = if (isFavorite) 1.14f else 1.0f,
                 animationSpec = NovaMotion.overshootPopSpring(),
@@ -1033,54 +902,23 @@ private fun NovaMusicPlayerBody(
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                      Box(
+                      Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        tonalElevation = 2.dp,
+                        shadowElevation = 4.dp,
                         modifier = Modifier
-                          .size(104.dp)
+                          .size(88.dp)
                           .graphicsLayer {
                             scaleX = coverLiftScale
                             scaleY = coverLiftScale
                           },
-                        contentAlignment = Alignment.Center,
                       ) {
-                        Box(
-                          modifier = Modifier
-                            .size(100.dp)
-                            .graphicsLayer {
-                              scaleX = haloScale
-                              scaleY = haloScale
-                              rotationZ = discAngle.value
-                            }
-                            .clip(CircleShape)
-                            .background(
-                              Brush.sweepGradient(
-                                listOf(
-                                  seedAccent.copy(alpha = haloAlpha),
-                                  NovaCyan.copy(alpha = haloAlpha * 0.78f),
-                                  seedAccent.copy(alpha = haloAlpha),
-                                ),
-                              ),
-                            )
-                            .border(
-                              width = 1.5.dp,
-                              color = seedAccent.copy(alpha = (haloAlpha + 0.15f).coerceAtMost(0.85f)),
-                              shape = CircleShape,
-                            ),
+                        MusicTrackCoverArtwork(
+                          track = currentTrack,
+                          size = 88.dp,
+                          cornerRadius = 16.dp,
+                          onResolveCoverArt = onResolveCoverArt,
                         )
-                        Box(
-                          modifier = Modifier
-                            .graphicsLayer {
-                              rotationZ = discAngle.value * 0.35f
-                            }
-                            .clip(CircleShape)
-                            .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape),
-                        ) {
-                          MusicTrackCoverArtwork(
-                            track = currentTrack,
-                            size = 86.dp,
-                            cornerRadius = 43.dp,
-                            onResolveCoverArt = onResolveCoverArt,
-                          )
-                        }
                       }
                       Column(
                         modifier = Modifier.weight(1f),
@@ -1210,61 +1048,17 @@ private fun NovaMusicPlayerBody(
                           },
                         contentAlignment = Alignment.Center,
                       ) {
-                        // Subtle radial ambient glow behind artwork
-                        Box(
-                          modifier = Modifier
-                            .size(228.dp)
-                            .graphicsLayer {
-                              scaleX = haloScale * 1.04f
-                              scaleY = haloScale * 1.04f
-                            }
-                            .clip(CircleShape)
-                            .background(
-                              Brush.radialGradient(
-                                listOf(
-                                  seedAccent.copy(alpha = haloAlpha * 0.55f),
-                                  NovaCyan.copy(alpha = haloAlpha * 0.20f),
-                                  Color.Transparent,
-                                ),
-                              ),
-                            ),
-                        )
-                        Box(
-                          modifier = Modifier
-                            .size(204.dp)
-                            .graphicsLayer {
-                              scaleX = haloScale
-                              scaleY = haloScale
-                              rotationZ = discAngle.value
-                            }
-                            .clip(CircleShape)
-                            .background(
-                              Brush.sweepGradient(
-                                listOf(
-                                  seedAccent.copy(alpha = haloAlpha),
-                                  NovaCyan.copy(alpha = haloAlpha * 0.78f),
-                                  seedAccent.copy(alpha = haloAlpha),
-                                ),
-                              ),
-                            )
-                            .border(
-                              width = 1.5.dp,
-                              color = seedAccent.copy(alpha = (haloAlpha + 0.15f).coerceAtMost(0.85f)),
-                              shape = CircleShape,
-                            ),
-                        )
-                        Box(
-                          modifier = Modifier
-                            .graphicsLayer {
-                              rotationZ = discAngle.value * 0.35f
-                            }
-                            .clip(CircleShape)
-                            .border(2.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                        Surface(
+                          shape = RoundedCornerShape(22.dp),
+                          tonalElevation = 3.dp,
+                          shadowElevation = if (playerState.isPlaying) 10.dp else 3.dp,
+                          border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f)),
+                          modifier = Modifier.size(196.dp),
                         ) {
                           MusicTrackCoverArtwork(
                             track = currentTrack,
-                            size = 180.dp,
-                            cornerRadius = 90.dp,
+                            size = 196.dp,
+                            cornerRadius = 22.dp,
                             onResolveCoverArt = onResolveCoverArt,
                           )
                         }
@@ -1692,6 +1486,52 @@ private fun NovaMusicPlayerBody(
                   }
                 }
 
+                // Collapsible Telegram-style Audio Settings (EQ, Crossfade & Sleep Timer)
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+                  shape = RoundedCornerShape(14.dp),
+                  onClick = { showAudioSettings = !showAudioSettings },
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("music_audio_options_toggle"),
+                ) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Equalizer,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = "Эквалайзер и таймер сна",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                      text = if (showAudioSettings) "Скрыть" else playerState.eqPreset.labelRu,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = NovaCyan,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
+                }
+
+                AnimatedVisibility(
+                  visible = showAudioSettings,
+                  enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                  exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
+                ) {
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 // Equalizer Presets Row
                 Column(
                   modifier = Modifier.fillMaxWidth(),
@@ -1728,6 +1568,100 @@ private fun NovaMusicPlayerBody(
                           .discordPressScale(eqInteraction, pressedScale = 0.93f)
                           .testTag("music_eq_chip_${preset.name}"),
                       )
+                    }
+                  }
+
+                  val eqLabels = remember { listOf("60Hz", "230Hz", "910Hz", "3.6k", "14k") }
+                  val eqBands = playerState.customEqBands
+                  Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("music_custom_eq_panel"),
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                      verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Text(
+                          text = "Полосы эквалайзера",
+                          style = MaterialTheme.typography.labelMedium,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                          text = "Кроссфейд: ${if (playerState.crossfadeSeconds == 0) "выкл." else "${playerState.crossfadeSeconds} с"}",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = NovaCyan,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.testTag("music_crossfade_label"),
+                        )
+                      }
+                      eqLabels.forEachIndexed { idx, freq ->
+                        val level = eqBands.getOrElse(idx) { 0f }.coerceIn(-1f, 1f)
+                        val dbLabel = "${if (level >= 0f) "+" else ""}${(level * 15).toInt()} dB"
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                          Text(
+                            text = freq,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(42.dp),
+                          )
+                          Slider(
+                            value = level,
+                            onValueChange = { onSetCustomEqBand(idx, it) },
+                            valueRange = -1f..1f,
+                            modifier = Modifier
+                              .weight(1f)
+                              .height(34.dp)
+                              .testTag("music_eq_slider_$idx"),
+                          )
+                          Text(
+                            text = dbLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.width(44.dp),
+                          )
+                        }
+                      }
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Text(
+                          text = "Фейд",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.width(42.dp),
+                        )
+                        Slider(
+                          value = playerState.crossfadeSeconds.toFloat(),
+                          onValueChange = { onSetCrossfadeSeconds(it.toInt().coerceIn(0, 8)) },
+                          valueRange = 0f..8f,
+                          steps = 7,
+                          modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .testTag("music_crossfade_slider"),
+                        )
+                        Text(
+                          text = "${playerState.crossfadeSeconds}с",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = FontWeight.Bold,
+                          color = NovaCyan,
+                          modifier = Modifier.width(44.dp),
+                        )
+                      }
                     }
                   }
                 }
@@ -1826,6 +1760,8 @@ private fun NovaMusicPlayerBody(
                       )
                     }
                   }
+                }
+                }
                 }
 
                 if (playerState.queue.isNotEmpty()) {

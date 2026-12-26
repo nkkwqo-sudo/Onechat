@@ -6,6 +6,8 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class UserStatus(val labelRu: String, val shortDescRu: String) {
   ONLINE("В сети", "Активен сейчас"),
@@ -207,6 +209,33 @@ data class CustomStickerItem(
   val endHex: Long = 0xFF2563EB,
   val imageUrl: String = "",
   val inlineBase64: String = "",
+  val isAnimated: Boolean = false,
+  val neonBorderHex: Long = 0L,
+  val filterName: String = "",
+  val overlayStartHex: Long = 0L,
+  val overlayEndHex: Long = 0L,
+  val overlayAlpha: Float = 0f,
+)
+
+@Immutable
+data class StickerCloudSyncUiState(
+  val isBackingUp: Boolean = false,
+  val isRestoring: Boolean = false,
+  val autoSyncEnabled: Boolean = false,
+  val lastBackupAtMs: Long = 0L,
+  val cloudPackCount: Int = 0,
+  val statusMessage: String? = null,
+  val errorMessage: String? = null,
+)
+
+val STICKER_PACK_CATEGORIES = listOf(
+  "Мемы",
+  "Реакции",
+  "Животные",
+  "Люди",
+  "Игры",
+  "Аниме",
+  "Другое",
 )
 
 @Immutable
@@ -216,7 +245,97 @@ data class CustomStickerPack(
   val badgeEmoji: String = "🎨",
   val stickers: List<CustomStickerItem> = emptyList(),
   val createdAtMs: Long = 0L,
+  val category: String = "",
 )
+
+fun encodePortableFavoriteStickersJson(items: List<CustomStickerItem>): String {
+  val arr = JSONArray()
+  items.filter { it.id.isNotBlank() }.distinctBy { it.id }.take(64).forEach { s ->
+    arr.put(
+      JSONObject().apply {
+        put("id", s.id.take(48))
+        put("label", s.label.take(24))
+        put("emoji", s.emoji.take(8))
+        put("startHex", s.startHex)
+        put("endHex", s.endHex)
+        if (s.imageUrl.isNotBlank() && s.imageUrl.length <= 512) {
+          put("imageUrl", s.imageUrl)
+        }
+        if (s.inlineBase64.isNotBlank()) {
+          put("inlineBase64", s.inlineBase64)
+        }
+        if (s.isAnimated) put("isAnimated", true)
+        if (s.neonBorderHex != 0L) put("neonBorderHex", s.neonBorderHex)
+        if (s.filterName.isNotBlank()) put("filterName", s.filterName.take(24))
+        if (s.overlayStartHex != 0L) put("overlayStartHex", s.overlayStartHex)
+        if (s.overlayEndHex != 0L) put("overlayEndHex", s.overlayEndHex)
+        if (s.overlayAlpha > 0f) put("overlayAlpha", s.overlayAlpha.coerceIn(0f, 1f).toDouble())
+      },
+    )
+  }
+  return arr.toString()
+}
+
+fun decodePortableFavoriteStickersJson(raw: String): List<CustomStickerItem> {
+  val trimmed = raw.trim()
+  if (trimmed.isBlank()) return emptyList()
+  return runCatching {
+    val arr = if (trimmed.startsWith("{")) {
+      val obj = JSONObject(trimmed)
+      obj.optJSONArray("stickers") ?: obj.optJSONArray("favorites") ?: JSONArray()
+    } else {
+      JSONArray(trimmed)
+    }
+    buildList {
+      for (i in 0 until arr.length().coerceAtMost(64)) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val sId = obj.optString("id").trim().take(48)
+        if (sId.isBlank()) continue
+        val rawUrl = obj.optString("imageUrl").ifBlank { obj.optString("u") }.trim()
+        val safeUrl = if (rawUrl.startsWith("https://", ignoreCase = true) || rawUrl.startsWith("http://", ignoreCase = true)) {
+          rawUrl.take(512)
+        } else {
+          ""
+        }
+        val rawB64 = obj.optString("inlineBase64").ifBlank { obj.optString("b64") }
+          .removePrefix("data:image/png;base64,")
+          .removePrefix("data:image/webp;base64,")
+          .removePrefix("data:image/jpeg;base64,")
+        val sLabel = obj.optString("label").ifBlank { obj.optString("l") }.ifBlank { "Стикер" }.take(24)
+        val sEmoji = obj.optString("emoji").ifBlank { obj.optString("e") }.ifBlank { "✨" }.take(8)
+        val sStart = when {
+          obj.has("startHex") -> obj.optLong("startHex", 0xFF06B6D4L)
+          obj.has("s") -> obj.optLong("s", 0xFF06B6D4L)
+          else -> 0xFF06B6D4L
+        }
+        val sEnd = when {
+          obj.has("endHex") -> obj.optLong("endHex", 0xFF2563EBL)
+          obj.has("n") -> obj.optLong("n", 0xFF2563EBL)
+          else -> 0xFF2563EBL
+        }
+        val alphaRaw = obj.optDouble("overlayAlpha", 0.0)
+        val safeAlpha = if (alphaRaw.isFinite()) alphaRaw.toFloat().coerceIn(0f, 1f) else 0f
+        add(
+          CustomStickerItem(
+            id = sId,
+            label = sLabel,
+            emoji = sEmoji,
+            startHex = sStart,
+            endHex = sEnd,
+            imageUrl = safeUrl,
+            inlineBase64 = rawB64,
+            isAnimated = obj.optBoolean("isAnimated", false) || rawB64.contains("image/gif", ignoreCase = true),
+            neonBorderHex = obj.optLong("neonBorderHex", 0L),
+            filterName = obj.optString("filterName", "").take(24),
+            overlayStartHex = obj.optLong("overlayStartHex", 0L),
+            overlayEndHex = obj.optLong("overlayEndHex", 0L),
+            overlayAlpha = safeAlpha,
+          ),
+        )
+      }
+    }
+  }.getOrDefault(emptyList())
+}
 
 enum class SharedStickerPackKind {
   CATALOG,
@@ -927,15 +1046,46 @@ enum class NovaAppFont(
   val previewSample: String,
 ) {
   DEFAULT("Notechat", "Space + Jakarta", "Чёткий баланс"),
+  SYSTEM("Системный", "По умолчанию", "Стандартный шрифт"),
+  MONO("Моноширинный", "Monospace", "code_mode()"),
+  SERIF("С засечками", "Serif", "Книжный стиль"),
+  INTER("Inter", "Универсальный", "Чистый интерфейс"),
+  MANROPE("Manrope", "Техно", "Точный баланс"),
+  NUNITO("Nunito", "Дружелюбный", "Плавные формы"),
   RUBIK("Rubik", "Округлый", "Мягкий ритм"),
   MONTSERRAT("Montserrat", "Модерн", "Геометрия"),
   COMFORTAA("Comfortaa", "Футуризм", "Воздушный"),
+  ROBOTO_SLAB("Roboto Slab", "Брусковый", "Чёткие засечки"),
+  LORA("Lora", "Литературный", "Книжный тон"),
   PLAYFAIR("Playfair", "Классика", "Журнальный"),
+  FIRA_CODE("Fira Code", "Разработка", "-> code_tag()"),
+  OSWALD("Oswald", "Узкий дисплей", "Плотный ритм"),
   CAVEAT("Caveat", "Рукопись", "От руки"),
-  MONO("JetBrains Mono", "Терминал", "code_mode()"),
+  BAD_SCRIPT("Bad Script", "Каллиграфия", "Живой почерк"),
   ;
 
   companion object {
+    val CORE_FAMILIES: List<NovaAppFont>
+      get() = listOf(SYSTEM, MONO, SERIF)
+
+    val DESIGNER_FAMILIES: List<NovaAppFont>
+      get() = listOf(
+        DEFAULT,
+        INTER,
+        MANROPE,
+        NUNITO,
+        RUBIK,
+        MONTSERRAT,
+        COMFORTAA,
+        ROBOTO_SLAB,
+        LORA,
+        PLAYFAIR,
+        FIRA_CODE,
+        OSWALD,
+        CAVEAT,
+        BAD_SCRIPT,
+      )
+
     fun fromRaw(raw: String?): NovaAppFont =
       entries.firstOrNull { it.name == raw } ?: DEFAULT
   }
@@ -1011,6 +1161,9 @@ data class DirectoryProfile(
   val online: Boolean = true,
   val lastSeenVisibility: String = PrivacyAudience.EVERYONE.name,
   val groupInvitePolicy: String = PrivacyAudience.EVERYONE.name,
+  val listeningTrackTitle: String = "",
+  val listeningTrackArtist: String = "",
+  val listeningUpdatedAtMs: Long = 0L,
   @ServerTimestamp val lastSeenAt: Timestamp? = null,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -1069,6 +1222,38 @@ data class DirectoryProfile(
       PrivacyAudience.CONTACTS -> isInviterContact
       PrivacyAudience.NOBODY -> false
     }
+
+  fun hasFreshListeningTrack(nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (listeningTrackTitle.isBlank() || listeningUpdatedAtMs <= 0L) return false
+    return (nowMs - listeningUpdatedAtMs) <= 6L * 60L * 60L * 1000L
+  }
+
+  fun listeningLabel(): String {
+    val title = listeningTrackTitle.trim()
+    if (title.isBlank()) return ""
+    val artist = listeningTrackArtist.trim()
+    return if (artist.isNotBlank() && !artist.equals("Неизвестный исполнитель", ignoreCase = true)) {
+      "$title — $artist"
+    } else {
+      title
+    }
+  }
+
+  fun isListeningVisibleTo(
+    viewerUid: String = "",
+    isViewerContact: Boolean = true,
+    viewerSharesLastSeen: Boolean = true,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Boolean {
+    if (!hasFreshListeningTrack(nowMs)) return false
+    if (viewerUid.isNotBlank() && viewerUid == userId) return true
+    if (parsedStatus == UserStatus.INVISIBLE) return false
+    return isLastSeenVisibleTo(
+      viewerUid = viewerUid,
+      isViewerContact = isViewerContact,
+      viewerSharesLastSeen = viewerSharesLastSeen,
+    )
+  }
 
   fun presenceLabelRu(nowMs: Long = System.currentTimeMillis()): String =
     presenceLabelForViewer(nowMs = nowMs)
@@ -2141,6 +2326,7 @@ enum class MusicEqPreset(val labelRu: String) {
   VOCAL_CLEAR("Вокал"),
   NIGHT_CLUB("Клуб"),
   ACOUSTIC("Акустика"),
+  CUSTOM("Свой"),
   ;
 
   companion object {
@@ -2162,6 +2348,8 @@ data class NovaMusicPlayerState(
   val shuffleEnabled: Boolean = false,
   val repeatMode: MusicRepeatMode = MusicRepeatMode.OFF,
   val eqPreset: MusicEqPreset = MusicEqPreset.BALANCED,
+  val customEqBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+  val crossfadeSeconds: Int = 0,
   val sleepTimerRemainingSec: Int? = null,
   val sleepTimerStopAfterTrack: Boolean = false,
   val errorMessage: String? = null,
@@ -2341,6 +2529,7 @@ enum class ChatGameType(
   CONNECT4("4 в ряд", "🔴🟡", "Соберите 4 фишки на поле 7×6", true),
   RPS("Камень-ножницы-бумага", "🪨✂️📄", "Тайный выбор и быстрая дуэль", true),
   DICE_DUEL("Битва кубиков 2d6", "🎲🎲", "У кого сумма двух кубиков выше", true),
+  NIM("Ним: 3 ряда", "🪵", "Заберите последнюю палочку (3-5-7)", true),
   SCORE_CHALLENGE("Челлендж рекорда", "🏆", "Таблица результатов мини-игры в чате", false),
   ;
 

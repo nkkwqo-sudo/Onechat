@@ -220,6 +220,14 @@ fun DirectChatHubSheet(
           }
         }
 
+        if (peerProfile != null && peerProfile.isListeningVisibleTo(currentUserId, isPeerContact, viewerSharesLastSeen)) {
+          ProfileListeningCard(
+            title = peerProfile.listeningTrackTitle,
+            artist = peerProfile.listeningTrackArtist,
+            isCompact = true,
+          )
+        }
+
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),

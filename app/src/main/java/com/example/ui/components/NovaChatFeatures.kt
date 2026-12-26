@@ -73,6 +73,43 @@ object NovaChatQuickActions {
     val value = random.nextInt(1, 101)
     return "🎯 Случайное число (1–100): **$value**"
   }
+
+  val ICEBREAKER_QUESTIONS: List<String> = listOf(
+    "Если бы можно было телепортироваться прямо сейчас — куда бы отправились?",
+    "Какой фильм или сериал ты можешь пересматривать бесконечно?",
+    "Что самое приятное случилось у тебя на этой неделе?",
+    "Кофе, чай или что-то ещё? Идеальное утро для тебя?",
+    "Какой навык мечтаешь освоить в этом году?",
+    "Если бы завтра был полностью свободный день без дел — чем бы занялся?",
+  )
+
+  val MAGIC_BALL_ANSWERS: List<String> = listOf(
+    "Бесспорно! ✨",
+    "Определённо да",
+    "Скорее всего — да",
+    "Спроси чуть позже",
+    "Пока не ясно, попробуй ещё",
+    "Лучше не загадывать",
+    "Даже не думай",
+    "Шансы невысоки",
+  )
+
+  val RPS_MOVES: List<String> = listOf("Камень ✊", "Ножницы ✌️", "Бумага ✋")
+
+  fun randomIcebreakerMessage(random: Random = Random.Default): String {
+    val q = ICEBREAKER_QUESTIONS[random.nextInt(ICEBREAKER_QUESTIONS.size)]
+    return "❓ Вопрос дня: $q"
+  }
+
+  fun magicEightBallMessage(random: Random = Random.Default): String {
+    val ans = MAGIC_BALL_ANSWERS[random.nextInt(MAGIC_BALL_ANSWERS.size)]
+    return "🔮 Шар-8 отвечает: **$ans**"
+  }
+
+  fun rpsThrowMessage(random: Random = Random.Default): String {
+    val move = RPS_MOVES[random.nextInt(RPS_MOVES.size)]
+    return "🎮 Мой ход в КНБ: **$move**"
+  }
 }
 
 data class ChatRoomAnalytics(
@@ -157,6 +194,7 @@ fun ChatQuickToolsStrip(
   onSendQuickActionMessage: (String) -> Unit,
   currentAppFont: NovaAppFont = NovaAppFont.DEFAULT,
   onSelectAppFont: ((NovaAppFont) -> Unit)? = null,
+  onOpenPollTemplates: (() -> Unit)? = null,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -266,6 +304,28 @@ fun ChatQuickToolsStrip(
           label = { Text("🎯 1–100") },
           modifier = Modifier.testTag("quick_action_rand100_chip"),
         )
+        AssistChip(
+          onClick = { onSendQuickActionMessage(NovaChatQuickActions.randomIcebreakerMessage()) },
+          label = { Text("❓ Вопрос") },
+          modifier = Modifier.testTag("quick_action_icebreaker_chip"),
+        )
+        AssistChip(
+          onClick = { onSendQuickActionMessage(NovaChatQuickActions.magicEightBallMessage()) },
+          label = { Text("🔮 Шар-8") },
+          modifier = Modifier.testTag("quick_action_magic8_chip"),
+        )
+        AssistChip(
+          onClick = { onSendQuickActionMessage(NovaChatQuickActions.rpsThrowMessage()) },
+          label = { Text("✊ КНБ") },
+          modifier = Modifier.testTag("quick_action_rps_chip"),
+        )
+        if (onOpenPollTemplates != null) {
+          AssistChip(
+            onClick = onOpenPollTemplates,
+            label = { Text("📊 Опросы") },
+            modifier = Modifier.testTag("quick_action_poll_templates_chip"),
+          )
+        }
       }
 
       if (showFontRow && onSelectAppFont != null) {

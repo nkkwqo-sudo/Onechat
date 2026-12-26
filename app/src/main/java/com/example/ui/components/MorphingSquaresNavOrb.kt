@@ -102,6 +102,8 @@ fun <T> MorphingSquaresNavOrbOverlay(
   orbAlignment: Alignment = Alignment.BottomCenter,
 ) {
   val perf = LocalNovaPerf.current
+  val liquidGlass = LocalNovaLiquidGlassEnabled.current
+  val isDark = isNovaDarkSurface()
   val activeDestination = remember(destinations, selectedKey) {
     destinations.firstOrNull { it.key == selectedKey } ?: destinations.firstOrNull()
   }
@@ -174,7 +176,7 @@ fun <T> MorphingSquaresNavOrbOverlay(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = 0.44f))
+          .background(Color.Black.copy(alpha = if (liquidGlass) 0.28f else 0.44f))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -230,12 +232,25 @@ fun <T> MorphingSquaresNavOrbOverlay(
           ) +
           slideOutVertically(targetOffsetY = { it / 4 }),
       ) {
+        val menuBorder = if (liquidGlass) {
+          rememberLiquidGlassBorder(
+            accentColor = activeDestination?.accentColor ?: MaterialTheme.colorScheme.primary,
+            highlighted = true,
+            width = 0.8.dp,
+          )
+        } else {
+          BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        }
         Surface(
-          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          color = if (liquidGlass) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.44f else 0.62f)
+          } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+          },
           shape = RoundedCornerShape(28.dp),
-          tonalElevation = if (perf.isEcoMode) 0.dp else 8.dp,
-          shadowElevation = if (perf.isEcoMode) 0.dp else 14.dp,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+          tonalElevation = if (perf.isEcoMode || liquidGlass) 0.dp else 8.dp,
+          shadowElevation = if (perf.isEcoMode || liquidGlass) 0.dp else 14.dp,
+          border = menuBorder,
           modifier = Modifier
             .widthIn(min = 244.dp, max = 292.dp)
             .testTag("nav_orb_menu"),
@@ -243,6 +258,16 @@ fun <T> MorphingSquaresNavOrbOverlay(
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .then(
+                if (liquidGlass) {
+                  Modifier.novaLiquidGlassSheen(
+                    accentColor = activeDestination?.accentColor ?: MaterialTheme.colorScheme.primary,
+                    intensity = 0.72f,
+                  )
+                } else {
+                  Modifier
+                },
+              )
               .verticalScroll(rememberScrollState())
               .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -366,12 +391,26 @@ fun <T> MorphingSquaresNavOrbOverlay(
 
       // Single floating circular orb with animated squares that morph into the chosen icon
       Box(contentAlignment = Alignment.BottomEnd) {
+        val orbAccent = activeDestination?.accentColor ?: MaterialTheme.colorScheme.primary
+        val orbBorder = if (liquidGlass) {
+          rememberLiquidGlassBorder(
+            accentColor = orbAccent,
+            highlighted = isExpanded || showSelectedIconInOrb,
+            width = 0.85.dp,
+          )
+        } else {
+          BorderStroke(1.5.dp, orbBorderColor)
+        }
         Surface(
-          color = orbBackground,
+          color = if (liquidGlass) {
+            orbBackground.copy(alpha = if (isExpanded) 0.48f else if (isDark) 0.30f else 0.48f)
+          } else {
+            orbBackground
+          },
           shape = CircleShape,
-          tonalElevation = if (perf.isEcoMode) 0.dp else 6.dp,
-          shadowElevation = if (perf.isEcoMode) 0.dp else 10.dp,
-          border = BorderStroke(1.5.dp, orbBorderColor),
+          tonalElevation = if (perf.isEcoMode || liquidGlass) 0.dp else 6.dp,
+          shadowElevation = if (perf.isEcoMode || liquidGlass) 0.dp else 10.dp,
+          border = orbBorder,
           modifier = Modifier
             .size(62.dp)
             .graphicsLayer {
@@ -396,7 +435,15 @@ fun <T> MorphingSquaresNavOrbOverlay(
         ) {
           Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+              .fillMaxSize()
+              .then(
+                if (liquidGlass) {
+                  Modifier.novaLiquidGlassSheen(accentColor = orbAccent, intensity = 0.82f)
+                } else {
+                  Modifier
+                },
+              ),
           ) {
             val orbMode = when {
               isExpanded -> NavOrbCenterMode.SQUARES_OPEN

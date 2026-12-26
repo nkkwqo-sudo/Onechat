@@ -25,6 +25,9 @@
         "online": { "type": "boolean", "description": "Whether user currently has app open and network connected" },
         "lastSeenVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
         "groupInvitePolicy": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "listeningTrackTitle": { "type": "string", "description": "Currently playing music track title shown in profile" },
+        "listeningTrackArtist": { "type": "string", "description": "Currently playing music track artist shown in profile" },
+        "listeningUpdatedAtMs": { "type": "integer", "description": "Epoch millis when listening status was updated (0 when inactive)" },
         "lastSeenAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last activity" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
@@ -323,6 +326,130 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["chatId", "gameType", "status", "creatorUid", "creatorName", "memberUids", "publicRoom", "createdAt", "updatedAt"]
+    },
+    "VideoChannel": {
+      "title": "VideoChannel",
+      "description": "Public creator or Notechat-linked video channel metadata for Videos and Shorts",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "handle": { "type": "string" },
+        "avatarEmoji": { "type": "string" },
+        "description": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "linkedChatId": { "type": "string" },
+        "subscriberUids": { "type": "array" },
+        "publicChannel": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "accentStartArgb": { "type": "integer" },
+        "accentEndArgb": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "handle", "avatarEmoji", "description", "ownerUid",
+        "subscriberUids", "publicChannel", "verified",
+        "accentStartArgb", "accentEndArgb", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicVideo": {
+      "title": "PublicVideo",
+      "description": "Community-uploaded Regular video or Short shared with all Notechat users",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "author": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "category": { "type": "string" },
+        "kind": { "type": "string", "enum": ["REGULAR", "SHORT"] },
+        "mediaUrl": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "channelId": { "type": "string" },
+        "channelTitle": { "type": "string" },
+        "channelHandle": { "type": "string" },
+        "channelAvatarEmoji": { "type": "string" },
+        "channelVerified": { "type": "boolean" },
+        "linkedChatId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "accentStartArgb": { "type": "integer" },
+        "accentEndArgb": { "type": "integer" },
+        "likedBy": { "type": "array" },
+        "dislikedBy": { "type": "array" },
+        "viewCount": { "type": "integer" },
+        "viewedBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "author", "authorUid", "category", "kind",
+        "mediaUrl", "durationSec", "channelId", "channelTitle", "channelHandle",
+        "channelAvatarEmoji", "channelVerified", "visibility",
+        "accentStartArgb", "accentEndArgb", "likedBy", "dislikedBy",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StickerPackBackup": {
+      "title": "StickerPackBackup",
+      "description": "Per-user cloud backup manifest and individual custom sticker pack documents for cross-device sync",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "kind": { "type": "string", "enum": ["MANIFEST", "PACK"], "description": "Backup document type" },
+        "packId": { "type": "string", "description": "Custom sticker pack ID (for PACK documents)" },
+        "packJson": { "type": "string", "description": "Serialized CustomStickerPack JSON payload" },
+        "packIds": { "type": "array", "items": { "type": "string" }, "description": "List of backed-up pack IDs (for MANIFEST)" },
+        "packCount": { "type": "integer", "description": "Total number of backed-up packs (for MANIFEST)" },
+        "favoritesJson": { "type": "string", "description": "Serialized favorite stickers JSON payload (for MANIFEST)" },
+        "autoSyncEnabled": { "type": "boolean", "description": "Whether automatic cloud backup is enabled" },
+        "schemaVersion": { "type": "integer", "description": "Backup schema version" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last server update timestamp" }
+      },
+      "required": ["userId", "kind", "updatedAt"]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "Viewer comments and channel author replies on public videos and Shorts",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "description": "Parent publicVideos document ID" },
+        "authorUid": { "type": "string", "description": "Author Firebase Auth UID" },
+        "authorName": { "type": "string", "description": "Display name of commenter" },
+        "authorAvatarEmoji": { "type": "string", "description": "Emoji badge or avatar marker" },
+        "text": { "type": "string", "description": "Comment body text (1..600 chars)" },
+        "parentCommentId": { "type": "string", "description": "Optional parent comment ID for threaded replies" },
+        "isCreatorReply": { "type": "boolean", "description": "True only when authored by the parent video owner" },
+        "likedBy": { "type": "array", "items": { "type": "string" }, "description": "UIDs who liked this comment" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last edit or reaction timestamp" }
+      },
+      "required": ["videoId", "authorUid", "authorName", "text", "isCreatorReply", "likedBy", "createdAt", "updatedAt"]
+    },
+    "PublicStickerPack": {
+      "title": "PublicStickerPack",
+      "description": "Community sticker pack published to the Notechat Sticker Market for search and installation",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Pack display title (1-40 chars)" },
+        "description": { "type": "string", "description": "Short description (0-200 chars)" },
+        "badgeEmoji": { "type": "string", "description": "Icon emoji for pack" },
+        "category": { "type": "string", "description": "Pack category/theme" },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "Up to 8 lowercase searchable tags" },
+        "authorUid": { "type": "string", "description": "Creator Firebase Auth UID" },
+        "authorName": { "type": "string", "description": "Creator display name" },
+        "authorNovaId": { "type": "string", "description": "Optional creator Notechat ID" },
+        "packJson": { "type": "string", "description": "Portable sticker pack JSON (max 650 KB) including Lottie/emoji/media" },
+        "stickerCount": { "type": "integer", "description": "Number of stickers in pack (1-32)" },
+        "hasLottie": { "type": "boolean", "description": "True if pack contains vector Lottie stickers" },
+        "hasAnimated": { "type": "boolean", "description": "True if pack contains animated GIF/WebP/Lottie stickers" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Market visibility flag" },
+        "downloadCount": { "type": "integer", "description": "Total unique downloads counter" },
+        "downloadedBy": { "type": "array", "items": { "type": "string" }, "description": "UIDs that downloaded the pack" },
+        "likedBy": { "type": "array", "items": { "type": "string" }, "description": "UIDs that liked the pack" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["title", "description", "badgeEmoji", "category", "tags", "authorUid", "authorName", "packJson", "stickerCount", "hasLottie", "hasAnimated", "visibility", "downloadCount", "downloadedBy", "likedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -333,6 +460,10 @@
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PrivateUserDoc" },
       "description": "Private PII, per-chat notification settings, and blocked users isolated to owner"
+    },
+    "/users/{userId}/sticker_backups/{docId}": {
+      "schema": { "$ref": "#/entities/StickerPackBackup" },
+      "description": "Owner-only custom sticker pack backup manifest and pack documents for Android/iOS sync"
     },
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/UserReport" },
@@ -377,6 +508,22 @@
     "/appUpdates/{releaseId}": {
       "schema": { "$ref": "#/entities/AppUpdateInfo" },
       "description": "Public read-only Notechat release feed"
+    },
+    "/videoChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/VideoChannel" },
+      "description": "Public creator channels and channel subscriptions for Videos and Shorts"
+    },
+    "/publicVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/PublicVideo" },
+      "description": "Public community Videos and Shorts shared across all Notechat users"
+    },
+    "/publicVideos/{videoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Viewer comments and creator replies on public videos and Shorts"
+    },
+    "/publicStickerPacks/{packId}": {
+      "schema": { "$ref": "#/entities/PublicStickerPack" },
+      "description": "Public community sticker packs published to the Notechat Sticker Market"
     }
   }
 }

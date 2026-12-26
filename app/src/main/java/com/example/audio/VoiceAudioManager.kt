@@ -282,8 +282,10 @@ class VoicePlayerManager(
     }
   }
 
-  fun cyclePlaybackSpeed(): Float {
-    preferredSpeed = nextPlaybackSpeed(preferredSpeed)
+  fun cyclePlaybackSpeed(): Float = setPlaybackSpeed(nextPlaybackSpeed(preferredSpeed))
+
+  fun setPlaybackSpeed(speed: Float): Float {
+    preferredSpeed = speed.coerceIn(0.5f, 2.5f)
     val mp = player
     if (mp != null) {
       val wasPlaying = runCatching { mp.isPlaying }.getOrDefault(false)
@@ -342,11 +344,14 @@ class VoicePlayerManager(
   companion object {
     private const val TAG = "VoicePlayer"
 
+    val SPEED_OPTIONS: List<Float> = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+
     fun clampSeekFraction(fraction: Float): Float =
       if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
 
     fun nextPlaybackSpeed(current: Float): Float = when {
-      current < 1.25f -> 1.5f
+      current < 1.12f -> 1.25f
+      current < 1.38f -> 1.5f
       current < 1.75f -> 2.0f
       else -> 1.0f
     }
@@ -354,6 +359,7 @@ class VoicePlayerManager(
     fun formatSpeedLabel(speed: Float): String = when {
       speed >= 1.9f -> "2x"
       speed >= 1.4f -> "1.5x"
+      speed >= 1.15f -> "1.25x"
       else -> "1x"
     }
 

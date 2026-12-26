@@ -43,6 +43,9 @@ service cloud.firestore {
              (!('birthday' in data) || (data.birthday is string && data.birthday.size() <= 32)) &&
              (!('lastSeenVisibility' in data) || data.lastSeenVisibility in ['EVERYONE', 'CONTACTS', 'NOBODY']) &&
              (!('groupInvitePolicy' in data) || data.groupInvitePolicy in ['EVERYONE', 'CONTACTS', 'NOBODY']) &&
+             (!('listeningTrackTitle' in data) || (data.listeningTrackTitle is string && data.listeningTrackTitle.size() <= 80)) &&
+             (!('listeningTrackArtist' in data) || (data.listeningTrackArtist is string && data.listeningTrackArtist.size() <= 80)) &&
+             (!('listeningUpdatedAtMs' in data) || (data.listeningUpdatedAtMs is int && data.listeningUpdatedAtMs >= 0)) &&
              (!('publicKey' in data) || (data.publicKey is string && data.publicKey.size() <= 512)) &&
              (!('lastSeenAt' in data) || (data.lastSeenAt is timestamp && data.lastSeenAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -159,7 +162,7 @@ service cloud.firestore {
 
     function isValidChatGameSession(data) {
       return data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 128 &&
-             data.gameType in ['TICTACTOE', 'CONNECT4', 'RPS', 'DICE_DUEL', 'SCORE_CHALLENGE'] &&
+             data.gameType in ['TICTACTOE', 'CONNECT4', 'RPS', 'DICE_DUEL', 'NIM', 'SCORE_CHALLENGE'] &&
              data.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
              data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
              data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80 &&
@@ -245,7 +248,7 @@ service cloud.firestore {
              (!('activeParticipantNames' in data) || (data.activeParticipantNames is map && data.activeParticipantNames.size() <= 50)) &&
              data.memberUids is list &&
              (isGroupCallSession(data)
-               ? (data.memberUids.size() >= 2 && data.memberUids.size() <= 50 &&
+               ? (data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
                   'chatId' in data && data.chatId is string && data.chatId.size() >= 1)
                : data.memberUids.size() == 2) &&
              data.callType in ['VOICE', 'VIDEO'] &&
@@ -285,7 +288,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'novaId', 'displayName', 'status', 'discoverable', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'novaId', 'displayName', 'username', 'bio', 'avatarUrl', 'avatarPreset', 'avatarAnimation', 'bannerPreset', 'roleBadge', 'profileLink', 'city', 'birthday', 'status', 'customStatus', 'publicKey', 'discoverable', 'online', 'lastSeenVisibility', 'groupInvitePolicy', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'novaId', 'displayName', 'username', 'bio', 'avatarUrl', 'avatarPreset', 'avatarAnimation', 'bannerPreset', 'roleBadge', 'profileLink', 'city', 'birthday', 'status', 'customStatus', 'publicKey', 'discoverable', 'online', 'lastSeenVisibility', 'groupInvitePolicy', 'listeningTrackTitle', 'listeningTrackArtist', 'listeningUpdatedAtMs', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
                        isValidDirectoryProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -294,7 +297,7 @@ service cloud.firestore {
                        isValidDirectoryProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['novaId', 'displayName', 'username', 'bio', 'avatarUrl', 'avatarPreset', 'avatarAnimation', 'bannerPreset', 'roleBadge', 'profileLink', 'city', 'birthday', 'status', 'customStatus', 'publicKey', 'discoverable', 'online', 'lastSeenVisibility', 'groupInvitePolicy', 'lastSeenAt', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['novaId', 'displayName', 'username', 'bio', 'avatarUrl', 'avatarPreset', 'avatarAnimation', 'bannerPreset', 'roleBadge', 'profileLink', 'city', 'birthday', 'status', 'customStatus', 'publicKey', 'discoverable', 'online', 'lastSeenVisibility', 'groupInvitePolicy', 'listeningTrackTitle', 'listeningTrackArtist', 'listeningUpdatedAtMs', 'lastSeenAt', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
@@ -651,7 +654,7 @@ service cloud.firestore {
                          (isGroupCallSession(incoming()) &&
                           incoming().status in ['RINGING', 'ACTIVE'] &&
                           exists(/databases/$(database)/documents/chats/$(incoming().chatId)) &&
-                          get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.chatType == 'GROUP' &&
+                          get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.chatType in ['GROUP', 'CHANNEL'] &&
                           request.auth.uid in get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.memberUids) ||
                          (!isGroupCallSession(incoming()) &&
                           incoming().calleeUid in incoming().memberUids &&
@@ -665,13 +668,16 @@ service cloud.firestore {
                        request.auth.uid in existing().memberUids &&
                        incoming().callerUid == existing().callerUid &&
                        incoming().calleeUid == existing().calleeUid &&
-                       incoming().memberUids == existing().memberUids &&
+                       (incoming().memberUids == existing().memberUids ||
+                        (isGroupCallSession(existing()) &&
+                         incoming().memberUids.hasAll(existing().memberUids) &&
+                         incoming().memberUids.size() <= 50)) &&
                        incoming().callType == existing().callType &&
                        ((!('groupCall' in existing()) && !('groupCall' in incoming())) ||
                         (('groupCall' in existing()) && ('groupCall' in incoming()) && incoming().groupCall == existing().groupCall)) &&
                        (!('chatId' in existing()) || (('chatId' in incoming()) && incoming().chatId == existing().chatId)) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedByUid', 'activeParticipantUids', 'activeParticipantNames', 'mutedByUids', 'videoEnabledByUids', 'durationSec', 'sdpOffer', 'sdpAnswer', 'offerByUid', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedByUid', 'activeParticipantUids', 'activeParticipantNames', 'mutedByUids', 'videoEnabledByUids', 'durationSec', 'sdpOffer', 'sdpAnswer', 'offerByUid', 'memberUids', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(callId) && existing().callerUid == request.auth.uid;
 
@@ -778,6 +784,61 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(deviceId) && request.auth.uid == userId;
     }
 
+    // 9b. Owner-only Custom Sticker Pack Cloud Backups (Manifest + per-pack docs)
+    function isValidStickerBackupManifest(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'kind', 'packIds', 'packCount',
+               'favoritesJson', 'autoSyncEnabled', 'schemaVersion', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'kind', 'packIds', 'packCount',
+               'favoritesJson', 'autoSyncEnabled', 'schemaVersion', 'updatedAt'
+             ]) &&
+             data.userId == userId &&
+             data.kind == 'MANIFEST' &&
+             data.packIds is list &&
+             data.packIds.size() <= 24 &&
+             data.packCount is int &&
+             data.packCount >= 0 &&
+             data.packCount <= 24 &&
+             data.favoritesJson is string &&
+             data.favoritesJson.size() <= 400000 &&
+             data.autoSyncEnabled is bool &&
+             data.schemaVersion is int &&
+             data.schemaVersion == 1 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidStickerBackupPack(data, userId) {
+      return data.keys().hasAll(['userId', 'kind', 'packId', 'packJson', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'kind', 'packId', 'packJson', 'updatedAt']) &&
+             data.userId == userId &&
+             data.kind == 'PACK' &&
+             data.packId is string &&
+             data.packId.size() >= 1 &&
+             data.packId.size() <= 48 &&
+             data.packJson is string &&
+             data.packJson.size() >= 2 &&
+             data.packJson.size() <= 900000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/sticker_backups/{docId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create, update: if isSignedIn() &&
+                               isValidId(docId) &&
+                               request.auth.uid == userId &&
+                               (
+                                 (docId == 'meta' && isValidStickerBackupManifest(incoming(), userId)) ||
+                                 (docId != 'meta' && docId.size() <= 64 && isValidStickerBackupPack(incoming(), userId))
+                               );
+
+      allow delete: if isSignedIn() && isValidId(docId) && request.auth.uid == userId;
+    }
+
     // 10. Public App Updates & Cross-Client Release Broadcast Feed
     // Readable by all users (signed-in and local/unauth), and any signed-in client running a newer
     // version can announce its validated `v_<versionCode>` record so all other clients receive it.
@@ -818,6 +879,312 @@ service cloud.firestore {
                        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (!('publishedByUid' in incoming()) || incoming().publishedByUid == request.auth.uid);
       allow delete: if false;
+    }
+
+    // 11. Public Video Channels & Community Videos/Shorts shared with ordinary users
+    function isSelfListToggle(oldList, newList, uid) {
+      return (
+        (!(uid in oldList) && (uid in newList) && newList.hasAll(oldList) && newList.size() == oldList.size() + 1) ||
+        ((uid in oldList) && !(uid in newList) && oldList.hasAll(newList) && newList.size() == oldList.size() - 1)
+      );
+    }
+
+    function isValidVideoChannel(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40 &&
+             data.avatarEmoji is string && data.avatarEmoji.size() >= 1 && data.avatarEmoji.size() <= 16 &&
+             data.description is string && data.description.size() <= 300 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             (!('linkedChatId' in data) || (data.linkedChatId is string && data.linkedChatId.size() <= 128)) &&
+             data.subscriberUids is list && data.subscriberUids.size() <= 500 &&
+             data.publicChannel is bool &&
+             data.verified is bool &&
+             data.accentStartArgb is int &&
+             data.accentEndArgb is int &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPublicVideo(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.author is string && data.author.size() >= 1 && data.author.size() <= 80 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.kind in ['REGULAR', 'SHORT'] &&
+             data.mediaUrl is string && data.mediaUrl.size() >= 8 && data.mediaUrl.size() <= 2048 &&
+             data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+             data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 &&
+             data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 80 &&
+             data.channelHandle is string && data.channelHandle.size() >= 2 && data.channelHandle.size() <= 40 &&
+             data.channelAvatarEmoji is string && data.channelAvatarEmoji.size() >= 1 && data.channelAvatarEmoji.size() <= 16 &&
+             data.channelVerified is bool &&
+             (!('linkedChatId' in data) || (data.linkedChatId is string && data.linkedChatId.size() <= 128)) &&
+             data.visibility == 'PUBLIC' &&
+             data.accentStartArgb is int &&
+             data.accentEndArgb is int &&
+             data.likedBy is list && data.likedBy.size() <= 500 &&
+             data.dislikedBy is list && data.dislikedBy.size() <= 500 &&
+             (!('viewCount' in data) || (data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 100000000)) &&
+             (!('viewedBy' in data) || (data.viewedBy is list && data.viewedBy.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /videoChannels/{channelId} {
+      allow get: if isSignedIn() && isValidId(channelId) &&
+                    (existing().publicChannel == true || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.publicChannel == true || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(channelId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().verified == false &&
+                       incoming().keys().hasAll([
+                         'title', 'handle', 'avatarEmoji', 'description', 'ownerUid',
+                         'subscriberUids', 'publicChannel', 'verified',
+                         'accentStartArgb', 'accentEndArgb', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'handle', 'avatarEmoji', 'description', 'ownerUid', 'linkedChatId',
+                         'subscriberUids', 'publicChannel', 'verified',
+                         'accentStartArgb', 'accentEndArgb', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVideoChannel(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(channelId) &&
+                       isValidVideoChannel(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().verified == existing().verified &&
+                       (
+                         (existing().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'handle', 'avatarEmoji', 'description', 'linkedChatId',
+                            'publicChannel', 'accentStartArgb', 'accentEndArgb', 'subscriberUids', 'updatedAt'
+                          ])) ||
+                         (existing().publicChannel == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['subscriberUids', 'updatedAt']) &&
+                          isSelfListToggle(existing().subscriberUids, incoming().subscriberUids, request.auth.uid))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(channelId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /publicVideos/{videoId} {
+      allow get: if isSignedIn() && isValidId(videoId) &&
+                    (existing().visibility == 'PUBLIC' || existing().authorUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.visibility == 'PUBLIC' || resource.data.authorUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().channelVerified == false &&
+                       incoming().likedBy.size() == 0 &&
+                       incoming().dislikedBy.size() == 0 &&
+                       (!('viewCount' in incoming()) || incoming().viewCount == 0) &&
+                       (!('viewedBy' in incoming()) || incoming().viewedBy.size() == 0) &&
+                       incoming().keys().hasAll([
+                         'title', 'description', 'author', 'authorUid', 'category', 'kind',
+                         'mediaUrl', 'durationSec', 'channelId', 'channelTitle', 'channelHandle',
+                         'channelAvatarEmoji', 'channelVerified', 'visibility',
+                         'accentStartArgb', 'accentEndArgb', 'likedBy', 'dislikedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'description', 'author', 'authorUid', 'category', 'kind',
+                         'mediaUrl', 'durationSec', 'channelId', 'channelTitle', 'channelHandle',
+                         'channelAvatarEmoji', 'channelVerified', 'linkedChatId', 'visibility',
+                         'accentStartArgb', 'accentEndArgb', 'likedBy', 'dislikedBy',
+                         'viewCount', 'viewedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPublicVideo(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       isValidPublicVideo(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().channelVerified == existing().channelVerified &&
+                       (
+                         (existing().authorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'description', 'category', 'kind',
+                            'channelId', 'channelTitle', 'channelHandle', 'channelAvatarEmoji',
+                            'linkedChatId', 'visibility', 'updatedAt'
+                          ])) ||
+                         (existing().visibility == 'PUBLIC' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['likedBy', 'dislikedBy', 'updatedAt']) &&
+                          (incoming().likedBy == existing().likedBy || isSelfListToggle(existing().likedBy, incoming().likedBy, request.auth.uid)) &&
+                          (incoming().dislikedBy == existing().dislikedBy || isSelfListToggle(existing().dislikedBy, incoming().dislikedBy, request.auth.uid)) &&
+                          !(request.auth.uid in incoming().likedBy && request.auth.uid in incoming().dislikedBy)) ||
+                         (existing().visibility == 'PUBLIC' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['viewedBy', 'viewCount', 'updatedAt']) &&
+                          incoming().viewCount is int &&
+                          incoming().viewedBy is list &&
+                          (!('viewedBy' in existing())
+                            ? (incoming().viewedBy.size() == 1 && request.auth.uid in incoming().viewedBy)
+                            : (!(request.auth.uid in existing().viewedBy) &&
+                               (request.auth.uid in incoming().viewedBy) &&
+                               incoming().viewedBy.hasAll(existing().viewedBy) &&
+                               incoming().viewedBy.size() == existing().viewedBy.size() + 1)) &&
+                          (!('viewCount' in existing())
+                            ? (incoming().viewCount == 1)
+                            : (incoming().viewCount == existing().viewCount + 1)))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(videoId) && existing().authorUid == request.auth.uid;
+
+      match /comments/{commentId} {
+        function parentVideoData() {
+          return get(/databases/$(database)/documents/publicVideos/$(videoId)).data;
+        }
+
+        function isValidVideoComment(data) {
+          return data.keys().hasAll([
+                   'videoId', 'authorUid', 'authorName', 'text',
+                   'isCreatorReply', 'likedBy', 'createdAt', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'videoId', 'authorUid', 'authorName', 'authorAvatarEmoji',
+                   'text', 'parentCommentId', 'isCreatorReply', 'likedBy',
+                   'createdAt', 'updatedAt'
+                 ]) &&
+                 data.videoId == videoId &&
+                 data.authorUid is string &&
+                 data.authorName is string &&
+                 data.authorName.size() >= 1 &&
+                 data.authorName.size() <= 80 &&
+                 (!('authorAvatarEmoji' in data) || (data.authorAvatarEmoji is string && data.authorAvatarEmoji.size() <= 16)) &&
+                 data.text is string &&
+                 data.text.size() >= 1 &&
+                 data.text.size() <= 600 &&
+                 (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 64)) &&
+                 data.isCreatorReply is bool &&
+                 data.likedBy is list &&
+                 data.likedBy.size() <= 500 &&
+                 data.createdAt is timestamp &&
+                 data.createdAt <= request.time &&
+                 data.updatedAt is timestamp &&
+                 data.updatedAt <= request.time;
+        }
+
+        allow get: if isSignedIn() && isValidId(videoId) && isValidId(commentId) &&
+                      (parentVideoData().visibility == 'PUBLIC' || parentVideoData().authorUid == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(videoId) &&
+                       (parentVideoData().visibility == 'PUBLIC' || parentVideoData().authorUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(videoId) &&
+                         isValidId(commentId) &&
+                         isValidVideoComment(incoming()) &&
+                         incoming().authorUid == request.auth.uid &&
+                         incoming().likedBy.size() == 0 &&
+                         (parentVideoData().visibility == 'PUBLIC' || parentVideoData().authorUid == request.auth.uid) &&
+                         incoming().isCreatorReply == (parentVideoData().authorUid == request.auth.uid);
+
+        allow update: if isSignedIn() &&
+                         isValidId(videoId) &&
+                         isValidId(commentId) &&
+                         isValidVideoComment(incoming()) &&
+                         incoming().videoId == existing().videoId &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().isCreatorReply == existing().isCreatorReply &&
+                         (
+                           (existing().authorUid == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
+                           ((parentVideoData().visibility == 'PUBLIC' || parentVideoData().authorUid == request.auth.uid) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['likedBy', 'updatedAt']) &&
+                            isSelfListToggle(existing().likedBy, incoming().likedBy, request.auth.uid))
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(videoId) &&
+                         isValidId(commentId) &&
+                         (existing().authorUid == request.auth.uid || parentVideoData().authorUid == request.auth.uid);
+      }
+    }
+
+    // 12. Public Community Sticker Market Packs
+    function isValidPublicStickerPack(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 40 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.badgeEmoji is string && data.badgeEmoji.size() >= 1 && data.badgeEmoji.size() <= 16 &&
+             data.category is string && data.category.size() <= 32 &&
+             data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || data.tags[0] is string) &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             (!('authorNovaId' in data) || (data.authorNovaId is string && data.authorNovaId.size() <= 32)) &&
+             data.packJson is string && data.packJson.size() >= 2 && data.packJson.size() <= 650000 &&
+             data.stickerCount is int && data.stickerCount >= 1 && data.stickerCount <= 32 &&
+             data.hasLottie is bool &&
+             data.hasAnimated is bool &&
+             data.visibility == 'PUBLIC' &&
+             data.downloadCount is int && data.downloadCount >= 0 && data.downloadCount <= 10000000 &&
+             data.downloadedBy is list && data.downloadedBy.size() <= 500 &&
+             data.likedBy is list && data.likedBy.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /publicStickerPacks/{packId} {
+      allow get: if isSignedIn() && isValidId(packId) &&
+                    (existing().visibility == 'PUBLIC' || existing().authorUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.visibility == 'PUBLIC' || resource.data.authorUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(packId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().visibility == 'PUBLIC' &&
+                       incoming().downloadCount == 0 &&
+                       incoming().downloadedBy.size() == 0 &&
+                       incoming().likedBy.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'title', 'description', 'badgeEmoji', 'category', 'tags',
+                         'authorUid', 'authorName', 'packJson', 'stickerCount',
+                         'hasLottie', 'hasAnimated', 'visibility',
+                         'downloadCount', 'downloadedBy', 'likedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'description', 'badgeEmoji', 'category', 'tags',
+                         'authorUid', 'authorName', 'authorNovaId', 'packJson', 'stickerCount',
+                         'hasLottie', 'hasAnimated', 'visibility',
+                         'downloadCount', 'downloadedBy', 'likedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPublicStickerPack(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(packId) &&
+                       isValidPublicStickerPack(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().authorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'description', 'badgeEmoji', 'category', 'tags',
+                            'packJson', 'stickerCount', 'hasLottie', 'hasAnimated', 'updatedAt'
+                          ])) ||
+                         (existing().visibility == 'PUBLIC' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['likedBy', 'updatedAt']) &&
+                          isSelfListToggle(existing().likedBy, incoming().likedBy, request.auth.uid)) ||
+                         (existing().visibility == 'PUBLIC' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['downloadedBy', 'downloadCount', 'updatedAt']) &&
+                          !(request.auth.uid in existing().downloadedBy) &&
+                          (request.auth.uid in incoming().downloadedBy) &&
+                          incoming().downloadedBy.hasAll(existing().downloadedBy) &&
+                          incoming().downloadedBy.size() == existing().downloadedBy.size() + 1 &&
+                          incoming().downloadCount == existing().downloadCount + 1)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(packId) && existing().authorUid == request.auth.uid;
     }
   }
 }

@@ -545,6 +545,28 @@
       font-size: 11px;
     }
 
+    .tile-fav {
+      position: absolute;
+      top: -6px;
+      left: -4px;
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      min-height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.76);
+      color: #e2e8f0;
+      border: 2px solid var(--bg);
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .tile-fav.active {
+      background: #f59e0b;
+      color: #fff;
+    }
+
     .pack-card {
       background: var(--surface-strong);
       border: 1px solid var(--border-subtle);
@@ -580,6 +602,63 @@
       border: 1px solid rgba(34, 211, 238, 0.30);
     }
 
+    .category-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--chip-active);
+      color: var(--primary);
+      border: 1px solid rgba(38, 136, 235, 0.25);
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-row input[type="search"],
+    .search-row input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 8px 13px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-strong);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+
+    .search-clear-btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      display: none;
+    }
+
+    .search-clear-btn.visible {
+      display: inline-flex;
+    }
+
+    .category-select {
+      min-height: 34px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--chip-bg);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
     .empty-state {
       text-align: center;
       padding: 24px 12px;
@@ -609,7 +688,7 @@
       bottom: 0;
       z-index: 50;
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 4px;
       padding: 8px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
       background: var(--surface);
@@ -815,6 +894,11 @@
           </label>
         </div>
 
+        <div>
+          <div class="hint" style="margin-bottom:6px;font-weight:600;">Категория набора:</div>
+          <div id="packCategoryPicker" class="row-wrap" role="group" aria-label="Выбор категории стикерпака"></div>
+        </div>
+
         <div class="row">
           <label style="width: 82px;">Эмодзи
             <input id="itemEmoji" type="text" maxlength="4" value="🔥" />
@@ -860,8 +944,28 @@
       </div>
     </section>
 
-    <!-- Right / Tab 2 & 3: Manager + Share/Import -->
+    <!-- Right / Tab 2, 3 & 4: Favorites + Manager + Share/Import -->
     <section id="paneRight" class="tab-pane active" style="display:flex;flex-direction:column;gap:16px;">
+      <div id="cardFavorites" class="glass-card" aria-label="Избранные стикеры">
+        <div class="card-header">
+          <div class="card-title-row">
+            <div class="icon-badge" aria-hidden="true">⭐</div>
+            <h2>Избранные стикеры</h2>
+          </div>
+          <span class="pill" id="favoritesCountPill">0 шт.</span>
+        </div>
+        <p class="hint">Быстрый доступ к любимым стикерам — синхронизируются с полем ввода чата Notechat.</p>
+        <div class="search-row">
+          <input id="favoritesSearchInput" type="search" maxlength="32" placeholder="🔍 Поиск по подписи или эмодзи..." aria-label="Поиск по избранным стикерам" />
+          <button id="favoritesSearchClear" class="search-clear-btn" type="button" aria-label="Очистить поиск избранного">✕</button>
+        </div>
+        <div id="favoritesStrip" class="sticker-strip"></div>
+        <div class="row-wrap">
+          <button id="useFavoritesInDraftBtn" class="btn-primary grow" type="button" disabled>В черновик</button>
+          <button id="copyFavoritesBtn" type="button" disabled>Копировать JSON</button>
+        </div>
+      </div>
+
       <div id="cardPacks" class="glass-card">
         <div class="card-header">
           <div class="card-title-row">
@@ -870,6 +974,11 @@
           </div>
           <span class="pill" id="packsCountPill">0 паков</span>
         </div>
+        <div class="search-row">
+          <input id="packsSearchInput" type="search" maxlength="32" placeholder="🔍 Поиск по названию, категории или эмодзи..." aria-label="Поиск по стикерпакам и стикерам" />
+          <button id="packsSearchClear" class="search-clear-btn" type="button" aria-label="Очистить поиск паков">✕</button>
+        </div>
+        <div id="packsCategoryFilter" class="row-wrap" role="group" aria-label="Фильтр паков по категориям"></div>
         <div class="anim-toggle-row" id="packsAnimToggle" role="group" aria-label="Анимация предпросмотра сохранённых паков">
           <button type="button" class="anim-chip active" data-anim-mode="none">Статично</button>
           <button type="button" class="anim-chip" data-anim-mode="wobble">〰️ Покачивание</button>
@@ -900,6 +1009,7 @@
 
   <nav class="mobile-tabs" aria-label="Разделы студии">
     <button type="button" data-tab="create" class="active"><span>✨</span><span>Создать</span></button>
+    <button type="button" data-tab="favorites"><span>⭐</span><span>Избранное</span></button>
     <button type="button" data-tab="packs"><span>📦</span><span>Паки</span></button>
     <button type="button" data-tab="exchange"><span>🔗</span><span>Обмен</span></button>
   </nav>
@@ -963,6 +1073,7 @@
   <script>
     (() => {
       const STORAGE_KEY = 'notechat_sticker_studio_packs_v1';
+      const FAVORITES_KEY = 'notechat_sticker_studio_favorites_v1';
       const THEME_KEY = 'notechat_sticker_studio_theme';
       const BLUR_KEY = 'notechat_sticker_studio_blur_v1';
       const ECO_KEY = 'notechat_sticker_studio_eco_v1';
@@ -975,10 +1086,32 @@
         { name: 'Индиго', start: 0xFF4F46E5, end: 0xFF0EA5E9, css: ['#4f46e5', '#0ea5e9'] },
       ];
 
+      const PACK_CATEGORIES = [
+        { id: 'Мемы', label: '😂 Мемы' },
+        { id: 'Реакции', label: '🔥 Реакции' },
+        { id: 'Животные', label: '🐾 Животные' },
+        { id: 'Люди', label: '🧑 Люди' },
+        { id: 'Игры', label: '🎮 Игры' },
+        { id: 'Аниме', label: '🌸 Аниме' },
+        { id: 'Другое', label: '✨ Другое' },
+      ];
+
       let selectedGradient = 0;
+      let selectedPackCategory = 'Мемы';
+      let packsCategoryFilterValue = 'ALL';
+      let favoritesSearchQuery = '';
+      let packsSearchQuery = '';
       let draftStickers = [];
       let packs = loadPacks();
+      let favorites = loadFavorites();
       let toastTimer = null;
+
+      function normalizePackCategory(raw) {
+        const clean = String(raw || '').trim();
+        if (!clean) return 'Другое';
+        const match = PACK_CATEGORIES.find((c) => c.id.toLowerCase() === clean.toLowerCase());
+        return match ? match.id : clean.slice(0, 24);
+      }
 
       const $ = (id) => document.getElementById(id);
 
@@ -993,6 +1126,19 @@
       function hexFromArgbInt(val, fallback) {
         if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
         return '#' + ((val >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0');
+      }
+
+      function normalizeStickerItem(s, idx = 0) {
+        if (!s || typeof s !== 'object') return null;
+        return {
+          id: String(s.id || ('cs_' + Date.now() + '_' + idx)).slice(0, 48),
+          label: String(s.l || s.label || 'Стикер').slice(0, 24),
+          emoji: String(s.e || s.emoji || '✨').slice(0, 8),
+          startHex: typeof s.s === 'number' ? s.s : (typeof s.startHex === 'number' ? s.startHex : GRADIENTS[0].start),
+          endHex: typeof s.n === 'number' ? s.n : (typeof s.endHex === 'number' ? s.endHex : GRADIENTS[0].end),
+          imageUrl: typeof s.u === 'string' && /^https?:\/\//i.test(s.u) ? s.u : (typeof s.imageUrl === 'string' && /^https?:\/\//i.test(s.imageUrl) ? s.imageUrl : ''),
+          inlineBase64: typeof s.b64 === 'string' ? s.b64.replace(/^data:image\/[^;]+;base64,/, '') : (typeof s.inlineBase64 === 'string' ? s.inlineBase64 : ''),
+        };
       }
 
       function loadPacks() {
@@ -1016,13 +1162,89 @@
         }
       }
 
+      function loadFavorites() {
+        const merged = [];
+        const seenIds = new Set();
+        const pushUnique = (item) => {
+          if (!item || !item.id || seenIds.has(item.id)) return;
+          seenIds.add(item.id);
+          merged.push(item);
+        };
+        try {
+          if (window.NovaAndroidStickers && typeof window.NovaAndroidStickers.getFavoriteStickersJson === 'function') {
+            const androidRaw = window.NovaAndroidStickers.getFavoriteStickersJson();
+            const parsedAndroid = JSON.parse(androidRaw || '[]');
+            if (Array.isArray(parsedAndroid)) {
+              parsedAndroid.forEach((entry, idx) => pushUnique(normalizeStickerItem(entry, idx)));
+            }
+          }
+        } catch {
+          // Ignore malformed bridge data
+        }
+        try {
+          const raw = localStorage.getItem(FAVORITES_KEY);
+          const parsed = JSON.parse(raw || '[]');
+          if (Array.isArray(parsed)) {
+            parsed.forEach((entry, idx) => pushUnique(normalizeStickerItem(entry, idx)));
+          }
+        } catch {
+          // Ignore malformed local cache
+        }
+        return merged.slice(0, MAX_STICKERS);
+      }
+
+      function persistFavorites(syncToAndroid = true) {
+        const bounded = favorites.slice(0, MAX_STICKERS);
+        favorites = bounded;
+        try {
+          localStorage.setItem(FAVORITES_KEY, JSON.stringify(bounded));
+        } catch {
+          showToast('Недостаточно места для сохранения избранных стикеров');
+          return false;
+        }
+        if (syncToAndroid && window.NovaAndroidStickers && typeof window.NovaAndroidStickers.syncFavoriteStickersJson === 'function') {
+          try {
+            window.NovaAndroidStickers.syncFavoriteStickersJson(JSON.stringify(bounded));
+          } catch {
+            // Ignore bridge dispatch error
+          }
+        }
+        return true;
+      }
+
+      function isFavoriteSticker(id) {
+        return Boolean(id) && favorites.some((f) => f.id === id);
+      }
+
+      function toggleFavoriteSticker(stk) {
+        if (!stk || !stk.id) return;
+        const idx = favorites.findIndex((f) => f.id === stk.id);
+        if (idx >= 0) {
+          favorites.splice(idx, 1);
+          persistFavorites(true);
+          showToast('Убрано из избранного');
+        } else {
+          if (favorites.length >= MAX_STICKERS) {
+            favorites.pop();
+          }
+          favorites.unshift(normalizeStickerItem(stk));
+          persistFavorites(true);
+          showToast('Добавлено в избранное ⭐');
+        }
+        renderFavorites();
+        renderDraft();
+        renderPacks();
+      }
+
       function toAndroidShareJson(pack) {
+        const cat = normalizePackCategory(pack.category);
         return JSON.stringify({
           __nova_pack__: 1,
           kind: 'CUSTOM',
           id: String(pack.id || ('custom_' + Date.now())).slice(0, 48),
           title: String(pack.title || 'Стикерпак').slice(0, 40),
           badge: String(pack.badgeEmoji || '🎨').slice(0, 8),
+          category: cat,
           stickers: (pack.stickers || []).slice(0, 32).map((stk) => {
             const out = {
               id: String(stk.id || ('cs_' + Date.now())).slice(0, 48),
@@ -1043,10 +1265,14 @@
         if (!obj || typeof obj !== 'object') throw new Error('Неверный формат JSON');
         const list = Array.isArray(obj.stickers) ? obj.stickers : [];
         if (list.length === 0) throw new Error('В стикерпаке нет стикеров');
+        const importedCategory = normalizePackCategory(
+          obj.category || (Array.isArray(obj.tags) && obj.tags[0]) || '',
+        );
         return {
           id: String(obj.id || ('web_' + Date.now())).slice(0, 48),
           title: String(obj.title || 'Импортированный набор').slice(0, 40),
           badgeEmoji: String(obj.badge || obj.badgeEmoji || '✨').slice(0, 8),
+          category: importedCategory,
           createdAtMs: Date.now(),
           stickers: list.slice(0, MAX_STICKERS).map((s, idx) => ({
             id: String(s.id || ('cs_' + Date.now() + '_' + idx)).slice(0, 48),
@@ -1356,6 +1582,17 @@
         tile.appendChild(art);
         tile.appendChild(label);
 
+        if (opts.onToggleFavorite) {
+          const favBtn = document.createElement('button');
+          favBtn.type = 'button';
+          favBtn.className = 'tile-fav' + (opts.isFavorite ? ' active' : '');
+          favBtn.textContent = opts.isFavorite ? '★' : '☆';
+          favBtn.title = opts.isFavorite ? 'Убрать из избранного' : 'Добавить в избранное';
+          favBtn.setAttribute('aria-label', favBtn.title);
+          favBtn.addEventListener('click', opts.onToggleFavorite);
+          tile.appendChild(favBtn);
+        }
+
         if (opts.onDownload) {
           const dl = document.createElement('button');
           dl.type = 'button';
@@ -1379,6 +1616,56 @@
         }
 
         return tile;
+      }
+
+      function renderPackCategoryPicker() {
+        const host = $('packCategoryPicker');
+        if (!host) return;
+        host.replaceChildren();
+        PACK_CATEGORIES.forEach((cat) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + (selectedPackCategory === cat.id ? ' active' : '');
+          btn.dataset.category = cat.id;
+          btn.textContent = cat.label;
+          btn.addEventListener('click', () => {
+            selectedPackCategory = cat.id;
+            renderPackCategoryPicker();
+          });
+          host.appendChild(btn);
+        });
+      }
+
+      function renderPacksCategoryFilter() {
+        const host = $('packsCategoryFilter');
+        if (!host) return;
+        host.replaceChildren();
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'chip' + (packsCategoryFilterValue === 'ALL' ? ' active' : '');
+        allBtn.dataset.filterCategory = 'ALL';
+        allBtn.textContent = 'Все (' + packs.length + ')';
+        allBtn.addEventListener('click', () => {
+          packsCategoryFilterValue = 'ALL';
+          renderPacksCategoryFilter();
+          renderPacks();
+        });
+        host.appendChild(allBtn);
+
+        PACK_CATEGORIES.forEach((cat) => {
+          const count = packs.filter((p) => normalizePackCategory(p.category) === cat.id).length;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + (packsCategoryFilterValue === cat.id ? ' active' : '');
+          btn.dataset.filterCategory = cat.id;
+          btn.textContent = count > 0 ? (cat.label + ' · ' + count) : cat.label;
+          btn.addEventListener('click', () => {
+            packsCategoryFilterValue = cat.id;
+            renderPacksCategoryFilter();
+            renderPacks();
+          });
+          host.appendChild(btn);
+        });
       }
 
       function renderGradients() {
@@ -1413,6 +1700,8 @@
         host.replaceChildren();
         draftStickers.forEach((stk, idx) => {
           host.appendChild(buildStickerTile(stk, {
+            isFavorite: isFavoriteSticker(stk.id),
+            onToggleFavorite: () => toggleFavoriteSticker(stk),
             onRemove: () => {
               draftStickers.splice(idx, 1);
               renderDraft();
@@ -1420,6 +1709,61 @@
           }));
         });
         updateSaveState();
+      }
+
+      function matchesStickerQuery(stk, q) {
+        if (!q) return true;
+        const label = String(stk.label || '').toLowerCase();
+        const emoji = String(stk.emoji || '').toLowerCase();
+        return label.includes(q) || emoji.includes(q);
+      }
+
+      function renderFavorites() {
+        const host = $('favoritesStrip');
+        const pill = $('favoritesCountPill');
+        const useBtn = $('useFavoritesInDraftBtn');
+        const copyBtn = $('copyFavoritesBtn');
+        const clearBtn = $('favoritesSearchClear');
+        if (!host || !pill) return;
+        host.replaceChildren();
+
+        const q = favoritesSearchQuery.trim().toLowerCase();
+        if (clearBtn) clearBtn.classList.toggle('visible', q.length > 0);
+        const visibleFavorites = q ? favorites.filter((stk) => matchesStickerQuery(stk, q)) : favorites;
+
+        pill.textContent = q
+          ? (visibleFavorites.length + ' / ' + favorites.length + ' шт.')
+          : (favorites.length + ' шт.');
+
+        const hasAny = favorites.length > 0;
+        if (useBtn) useBtn.disabled = !hasAny;
+        if (copyBtn) copyBtn.disabled = !hasAny;
+
+        if (!hasAny) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-state';
+          empty.style.width = '100%';
+          empty.textContent = 'Нажмите ☆ на любом стикере в черновике или паке, чтобы добавить в избранное и быстро отправлять в чатах Notechat.';
+          host.appendChild(empty);
+          return;
+        }
+
+        if (visibleFavorites.length === 0) {
+          const noMatch = document.createElement('div');
+          noMatch.className = 'empty-state';
+          noMatch.style.width = '100%';
+          noMatch.textContent = 'По запросу «' + favoritesSearchQuery.trim() + '» ничего не найдено.';
+          host.appendChild(noMatch);
+          return;
+        }
+
+        visibleFavorites.forEach((stk) => {
+          host.appendChild(buildStickerTile(stk, {
+            isFavorite: true,
+            onToggleFavorite: () => toggleFavoriteSticker(stk),
+            onDownload: () => downloadStickerPng(stk),
+          }));
+        });
       }
 
       async function sharePack(pack) {
@@ -1458,8 +1802,28 @@
 
       function renderPacks() {
         const host = $('packsList');
+        const clearBtn = $('packsSearchClear');
         host.replaceChildren();
-        $('packsCountPill').textContent = packs.length + (packs.length === 1 ? ' пак' : ' паков');
+        renderPacksCategoryFilter();
+
+        const q = packsSearchQuery.trim().toLowerCase();
+        if (clearBtn) clearBtn.classList.toggle('visible', q.length > 0);
+
+        const filteredPacks = packs.filter((pack) => {
+          const cat = normalizePackCategory(pack.category);
+          if (packsCategoryFilterValue !== 'ALL' && cat !== packsCategoryFilterValue) {
+            return false;
+          }
+          if (!q) return true;
+          const packTitle = String(pack.title || '').toLowerCase();
+          const catLower = cat.toLowerCase();
+          if (packTitle.includes(q) || catLower.includes(q)) return true;
+          return (pack.stickers || []).some((stk) => matchesStickerQuery(stk, q));
+        });
+
+        $('packsCountPill').textContent = (packsCategoryFilterValue !== 'ALL' || q)
+          ? (filteredPacks.length + ' / ' + packs.length + ' паков')
+          : (packs.length + (packs.length === 1 ? ' пак' : ' паков'));
 
         if (packs.length === 0) {
           const empty = document.createElement('div');
@@ -1469,15 +1833,49 @@
           return;
         }
 
-        packs.forEach((pack) => {
+        if (filteredPacks.length === 0) {
+          const noMatch = document.createElement('div');
+          noMatch.className = 'empty-state';
+          noMatch.textContent = 'Нет стикерпаков, подходящих под выбранную категорию или поиск.';
+          host.appendChild(noMatch);
+          return;
+        }
+
+        filteredPacks.forEach((pack) => {
+          const packCat = normalizePackCategory(pack.category);
           const card = document.createElement('div');
           card.className = 'pack-card';
 
           const head = document.createElement('div');
           head.className = 'pack-head';
+          const titleWrap = document.createElement('div');
+          titleWrap.style.display = 'flex';
+          titleWrap.style.flexDirection = 'column';
+          titleWrap.style.gap = '4px';
+
           const title = document.createElement('div');
           title.className = 'pack-name';
           title.textContent = (pack.badgeEmoji || '🎨') + ' ' + pack.title + ' (' + pack.stickers.length + ')';
+
+          const catSelect = document.createElement('select');
+          catSelect.className = 'category-select';
+          catSelect.setAttribute('aria-label', 'Категория пака ' + pack.title);
+          PACK_CATEGORIES.forEach((c) => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = '🏷️ ' + c.label;
+            if (c.id === packCat) opt.selected = true;
+            catSelect.appendChild(opt);
+          });
+          catSelect.addEventListener('change', (e) => {
+            pack.category = normalizePackCategory(e.target.value);
+            persistPacks();
+            renderPacks();
+            showToast('Категория обновлена: ' + pack.category);
+          });
+
+          titleWrap.appendChild(title);
+          titleWrap.appendChild(catSelect);
 
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
@@ -1491,16 +1889,26 @@
             renderPacks();
             showToast('Стикерпак удалён');
           });
-          head.appendChild(title);
+          head.appendChild(titleWrap);
           head.appendChild(delBtn);
+
+          const packMatchesTitle = !q ||
+            String(pack.title || '').toLowerCase().includes(q) ||
+            packCat.toLowerCase().includes(q);
+          const visibleStickers = packMatchesTitle
+            ? pack.stickers
+            : pack.stickers.filter((stk) => matchesStickerQuery(stk, q));
 
           const strip = document.createElement('div');
           strip.className = 'sticker-strip';
-          pack.stickers.forEach((stk, sIdx) => {
+          visibleStickers.forEach((stk) => {
+            const originalIdx = pack.stickers.indexOf(stk);
             strip.appendChild(buildStickerTile(stk, {
+              isFavorite: isFavoriteSticker(stk.id),
+              onToggleFavorite: () => toggleFavoriteSticker(stk),
               onDownload: () => downloadStickerPng(stk),
-              onRemove: pack.stickers.length > 1 ? () => {
-                pack.stickers.splice(sIdx, 1);
+              onRemove: pack.stickers.length > 1 && originalIdx >= 0 ? () => {
+                pack.stickers.splice(originalIdx, 1);
                 persistPacks();
                 renderPacks();
               } : null,
@@ -1737,6 +2145,7 @@
           id: 'web_' + Date.now(),
           title,
           badgeEmoji: ($('packBadge').value.trim() || '🎨').slice(0, 8),
+          category: selectedPackCategory,
           createdAtMs: Date.now(),
           stickers: draftStickers.slice(),
         };
@@ -1746,11 +2155,43 @@
           draftStickers = [];
           renderDraft();
           renderPacks();
-          showToast('Стикерпак «' + title + '» сохранён');
+          showToast('Стикерпак «' + title + '» (' + selectedPackCategory + ') сохранён');
         } else {
           packs.shift();
         }
       });
+
+      const favSearchEl = $('favoritesSearchInput');
+      const favSearchClearEl = $('favoritesSearchClear');
+      if (favSearchEl) {
+        favSearchEl.addEventListener('input', (e) => {
+          favoritesSearchQuery = e.target.value || '';
+          renderFavorites();
+        });
+      }
+      if (favSearchClearEl) {
+        favSearchClearEl.addEventListener('click', () => {
+          favoritesSearchQuery = '';
+          if (favSearchEl) favSearchEl.value = '';
+          renderFavorites();
+        });
+      }
+
+      const packsSearchEl = $('packsSearchInput');
+      const packsSearchClearEl = $('packsSearchClear');
+      if (packsSearchEl) {
+        packsSearchEl.addEventListener('input', (e) => {
+          packsSearchQuery = e.target.value || '';
+          renderPacks();
+        });
+      }
+      if (packsSearchClearEl) {
+        packsSearchClearEl.addEventListener('click', () => {
+          packsSearchQuery = '';
+          if (packsSearchEl) packsSearchEl.value = '';
+          renderPacks();
+        });
+      }
 
       $('importBtn').addEventListener('click', () => {
         try {
@@ -1781,6 +2222,33 @@
         e.target.value = '';
       });
 
+      $('useFavoritesInDraftBtn').addEventListener('click', () => {
+        if (favorites.length === 0) return;
+        let added = 0;
+        const existingIds = new Set(draftStickers.map((d) => d.id));
+        for (const fav of favorites) {
+          if (draftStickers.length >= MAX_STICKERS) break;
+          if (!existingIds.has(fav.id)) {
+            draftStickers.push({ ...fav });
+            existingIds.add(fav.id);
+            added++;
+          }
+        }
+        renderDraft();
+        if (window.innerWidth < 960) setMobileTab('create');
+        showToast(added > 0 ? ('Добавлено из избранного: ' + added) : 'Все избранные уже в черновике');
+      });
+
+      $('copyFavoritesBtn').addEventListener('click', () => {
+        if (favorites.length === 0) return;
+        sharePack({
+          id: 'fav_' + Date.now(),
+          title: 'Избранные стикеры',
+          badgeEmoji: '⭐',
+          stickers: favorites,
+        });
+      });
+
       // Mobile / iPhone tab switcher
       function setMobileTab(tab) {
         document.querySelectorAll('.mobile-tabs button').forEach((btn) => {
@@ -1789,7 +2257,8 @@
         const isDesktop = window.innerWidth >= 960;
         if (isDesktop) return;
         $('paneCreate').classList.toggle('active', tab === 'create');
-        $('paneRight').classList.toggle('active', tab === 'packs' || tab === 'exchange');
+        $('paneRight').classList.toggle('active', tab === 'favorites' || tab === 'packs' || tab === 'exchange');
+        $('cardFavorites').style.display = tab === 'favorites' ? 'flex' : 'none';
         $('cardPacks').style.display = tab === 'packs' ? 'flex' : 'none';
         $('cardExchange').style.display = tab === 'exchange' ? 'flex' : 'none';
       }
@@ -1799,6 +2268,7 @@
       });
       window.addEventListener('resize', () => {
         if (window.innerWidth >= 960) {
+          $('cardFavorites').style.display = 'flex';
           $('cardPacks').style.display = 'flex';
           $('cardExchange').style.display = 'flex';
         }
@@ -1878,7 +2348,12 @@
         }
       }
 
+      if (favorites.length > 0) {
+        persistFavorites(false);
+      }
       renderGradients();
+      renderPackCategoryPicker();
+      renderFavorites();
       renderDraft();
       renderPacks();
       setMobileTab('create');

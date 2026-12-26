@@ -7,10 +7,12 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.NovaVideoHubStore
@@ -255,5 +257,151 @@ class NovaVideoHubTest {
     assertTrue(showIcon)
     assertFalse(expanded)
     composeRule.onNodeWithText("Видео").assertIsDisplayed()
+  }
+
+  @Test
+  fun asyncMediaPlayerCleanupHandlesNullSafely() {
+    com.example.ui.components.releaseMediaPlayerAsync(null)
+  }
+
+  @Test
+  fun videoHubStoreSupportsChannelsSubscriptionsAndPublicRemoteVideos() {
+    val store = NovaVideoHubStore(context)
+    val remoteChannel = com.example.data.model.NovaVideoChannel(
+      id = "ch_community_alex",
+      title = "Канал Алекса",
+      handle = "@alex_vlog",
+      avatarEmoji = "🎥",
+      description = "Публичные видео для всех",
+      ownerUid = "alex_uid",
+      subscriberUids = listOf("alex_uid", "maria_uid"),
+      isPublic = true,
+    )
+    val remoteShort = com.example.data.model.NovaVideoItem(
+      id = "pub_short_alex_1",
+      title = "Утренний бег",
+      description = "Ролик из сообщества",
+      author = "Канал Алекса",
+      category = "Приключения",
+      kind = NovaVideoKind.SHORT,
+      mediaUrlOrPath = "https://example.com/short.mp4",
+      durationSec = 14,
+      authorUid = "alex_uid",
+      channelId = "ch_community_alex",
+      channelTitle = "Канал Алекса",
+      channelHandle = "@alex_vlog",
+      channelAvatarEmoji = "🎥",
+      isPublicForAll = true,
+      likedBy = listOf("maria_uid"),
+    )
+
+    val merged = store.loadSnapshot(
+      remoteVideos = listOf(remoteShort),
+      remoteChannels = listOf(remoteChannel),
+      currentUid = "ordinary_user_1",
+    )
+
+    // Ordinary user sees community video uploaded by another user & its Channel Author
+    assertTrue(merged.videos.any { it.id == "pub_short_alex_1" && !it.isUserUploaded })
+    val resolvedChannel = merged.channelFor(remoteShort)
+    assertEquals("Канал Алекса", resolvedChannel.title)
+    assertEquals("@alex_vlog", resolvedChannel.handle)
+    assertEquals(2, merged.displaySubscribers(resolvedChannel))
+    assertEquals(1, merged.displayLikes(remoteShort))
+
+    // Subscribe locally and verify persistence
+    val subAfter = store.toggleChannelSubscription(
+      channelId = "ch_community_alex",
+      remoteVideos = listOf(remoteShort),
+      remoteChannels = listOf(remoteChannel),
+      currentUid = "ordinary_user_1",
+    )
+    assertTrue(subAfter.isSubscribedToChannel("ch_community_alex"))
+    assertEquals(3, subAfter.displaySubscribers(resolvedChannel))
+  }
+
+  @Test
+  fun videosHubScreenDisplaysChannelAuthorsProfileSheetAndUploadChannelSelector() {
+    val remoteChannel = com.example.data.model.NovaVideoChannel(
+      id = "ch_alex",
+      title = "Алекс Live",
+      handle = "@alex_live",
+      avatarEmoji = "🎥",
+      description = "Канал автора для всех пользователей",
+      ownerUid = "alex_uid",
+      subscriberUids = listOf("alex_uid"),
+      isPublic = true,
+    )
+    val remoteRegular = com.example.data.model.NovaVideoItem(
+      id = "pub_reg_alex",
+      title = "Обзор города от Алекса",
+      description = "Доступно каждому пользователю",
+      author = "Алекс Live",
+      category = "Приключения",
+      kind = NovaVideoKind.REGULAR,
+      mediaUrlOrPath = "https://example.com/city.mp4",
+      durationSec = 95,
+      authorUid = "alex_uid",
+      channelId = "ch_alex",
+      channelTitle = "Алекс Live",
+      channelHandle = "@alex_live",
+      channelAvatarEmoji = "🎥",
+      isPublicForAll = true,
+    )
+    val remoteShort = com.example.data.model.NovaVideoItem(
+      id = "pub_short_alex",
+      title = "Шорт от Алекса",
+      description = "Виден всем в Коротких",
+      author = "Алекс Live",
+      category = "Приключения",
+      kind = NovaVideoKind.SHORT,
+      mediaUrlOrPath = "https://example.com/short.mp4",
+      durationSec = 15,
+      authorUid = "alex_uid",
+      channelId = "ch_alex",
+      channelTitle = "Алекс Live",
+      channelHandle = "@alex_live",
+      channelAvatarEmoji = "🎥",
+      isPublicForAll = true,
+    )
+
+    val subscribedChannelCallbacks = mutableListOf<String>()
+    composeRule.setContent {
+      NovaTheme {
+        VideosHubScreen(
+          remotePublicVideos = listOf(remoteRegular, remoteShort),
+          remoteVideoChannels = listOf(remoteChannel),
+          currentUserId = "ordinary_user_bob",
+          onToggleRemoteChannelSubscription = { subscribedChannelCallbacks.add(it) },
+        )
+      }
+    }
+
+    // Channel authors strip and community regular video appear for ordinary user
+    composeRule.onNodeWithTag("channel_authors_strip").assertIsDisplayed()
+    composeRule.onNodeWithTag("channel_author_card_ch_alex").assertIsDisplayed()
+    composeRule.onNodeWithTag("video_card_pub_reg_alex").performScrollTo().assertIsDisplayed()
+
+    // Open Channel Author Profile Sheet and subscribe
+    composeRule.onNodeWithTag("channel_author_card_ch_alex").performScrollTo().performClick()
+    composeRule.onNodeWithTag("channel_author_profile_sheet").assertIsDisplayed()
+    composeRule.onNodeWithTag("channel_sheet_subscribe_ch_alex").performClick()
+    composeRule.waitUntil(timeoutMillis = 3_000L) {
+      "ch_alex" in subscribedChannelCallbacks
+    }
+    composeRule.onNodeWithTag("channel_sheet_subscribe_ch_alex").assertTextContains("Подписаны", substring = true)
+    composeRule.onNodeWithTag("channel_sheet_filter_ch_alex").performClick()
+
+    // Switch to Shorts and verify community Short & Channel Author appear
+    composeRule.onNodeWithTag("videos_tab_shorts").performClick()
+    composeRule.onNodeWithTag("short_channel_author_pub_short_alex").assertIsDisplayed()
+
+    // Open Upload sheet and verify Channel Author picker & public visibility toggle
+    composeRule.onNodeWithTag("videos_upload_button").performClick()
+    composeRule.onNodeWithTag("video_upload_sheet").assertIsDisplayed()
+    composeRule.onNodeWithTag("upload_channel_personal").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("upload_channel_title_input").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("upload_channel_handle_input").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("upload_public_for_all_switch").performScrollTo().assertIsDisplayed()
   }
 }

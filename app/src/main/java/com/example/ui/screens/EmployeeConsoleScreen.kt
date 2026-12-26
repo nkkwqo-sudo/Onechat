@@ -152,6 +152,7 @@ import com.example.ui.components.ConsoleWebRtcMonitorCard
 import com.example.ui.components.NovaAvatar
 import com.example.ui.components.NovaGlassCard
 import com.example.ui.components.NovaGlassIconBadge
+import com.example.ui.components.NovaGlassNeonColor
 import com.example.ui.components.novaGlassAmbientBackground
 import com.example.ui.theme.NovaCyan
 import com.example.ui.theme.staggeredReveal
@@ -218,6 +219,8 @@ fun EmployeeConsoleScreen(
   onSetPerfMode: (NovaPerfMode) -> Unit = {},
   glassBlurIntensityDp: Float = 18f,
   onSetGlassBlurIntensityDp: (Float) -> Unit = {},
+  glassNeonColor: NovaGlassNeonColor = NovaGlassNeonColor.ADAPTIVE,
+  onSetGlassNeonColor: (NovaGlassNeonColor) -> Unit = {},
   encryptMessagesEnabled: Boolean = false,
   onSetEncryptMessagesEnabled: (Boolean) -> Unit = {},
   keyFingerprint: String = "",
@@ -240,11 +243,19 @@ fun EmployeeConsoleScreen(
   customStickerPacks: List<CustomStickerPack> = emptyList(),
   isUploadingStickerImage: Boolean = false,
   onCreateCustomStickerPack: (String, String, List<CustomStickerItem>) -> Unit = { _, _, _ -> },
+  onCreateCustomStickerPackWithCategory: ((String, String, String, List<CustomStickerItem>) -> Unit)? = null,
   onUploadStickerImageForNewPack: (Uri, (String, String) -> Unit) -> Unit = { _, _ -> },
   onAddStickerFromPhotoToPack: (String, String, Uri) -> Unit = { _, _, _ -> },
   onDeleteCustomStickerPack: (String) -> Unit = {},
   onShareStickerPackToChat: (ChatRoom, SharedStickerPackPayload) -> Unit = { _, _ -> },
   onImportCustomStickerPack: (CustomStickerPack) -> Unit = {},
+  favoriteCustomStickers: List<CustomStickerItem> = emptyList(),
+  onToggleFavoriteCustomSticker: (CustomStickerItem) -> Unit = {},
+  onSyncFavoriteStickersFromStudio: (String) -> Unit = {},
+  stickerCloudSyncState: com.example.data.model.StickerCloudSyncUiState = com.example.data.model.StickerCloudSyncUiState(),
+  onToggleStickerAutoBackup: (Boolean) -> Unit = {},
+  onBackupStickerPacksToCloud: () -> Unit = {},
+  onRestoreStickerPacksFromCloud: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   if (!minimalMode) {
@@ -409,6 +420,8 @@ fun EmployeeConsoleScreen(
             onSelectCategory = { selectedCategory = it },
             glassBlurIntensityDp = glassBlurIntensityDp,
             onSetGlassBlurIntensityDp = onSetGlassBlurIntensityDp,
+            glassNeonColor = glassNeonColor,
+            onSetGlassNeonColor = onSetGlassNeonColor,
           )
         }
 
@@ -613,11 +626,19 @@ fun EmployeeConsoleScreen(
               availableChats = chats,
               isUploadingStickerImage = isUploadingStickerImage,
               onCreateCustomPack = onCreateCustomStickerPack,
+              onCreateCustomPackWithCategory = onCreateCustomStickerPackWithCategory,
               onUploadStickerImageForNewPack = onUploadStickerImageForNewPack,
               onAddStickerFromPhotoToPack = onAddStickerFromPhotoToPack,
               onDeleteCustomPack = onDeleteCustomStickerPack,
               onShareStickerPackToChat = onShareStickerPackToChat,
               onImportCustomPack = onImportCustomStickerPack,
+              favoriteStickers = favoriteCustomStickers,
+              onToggleFavoriteSticker = onToggleFavoriteCustomSticker,
+              onSyncFavoriteStickersFromStudio = onSyncFavoriteStickersFromStudio,
+              cloudSyncState = stickerCloudSyncState,
+              onToggleCloudAutoSync = onToggleStickerAutoBackup,
+              onBackupPacksToCloud = onBackupStickerPacksToCloud,
+              onRestorePacksFromCloud = onRestoreStickerPacksFromCloud,
               modifier = Modifier
                 .animateItem()
                 .staggeredReveal(1, selectedCategory),

@@ -48,19 +48,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -76,12 +81,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -107,9 +110,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.data.local.CopiedVideoResult
 import com.example.data.local.NovaVideoHubSnapshot
 import com.example.data.local.NovaVideoHubStore
+import com.example.data.model.BUILTIN_NOVA_VIDEOS
+import com.example.data.model.BUILTIN_VIDEO_CHANNELS
+import com.example.data.model.ChatRoom
+import com.example.data.model.DirectoryProfile
+import com.example.data.model.NovaVideoChannel
+import com.example.data.model.NovaVideoComment
 import com.example.data.model.NovaVideoItem
 import com.example.data.model.NovaVideoKind
 import com.example.data.model.NovaVideoReaction
@@ -117,14 +125,25 @@ import com.example.data.model.VIDEO_HUB_CATEGORIES
 import com.example.data.model.formatCompactCounter
 import com.example.data.model.formatVideoDurationSec
 import com.example.performance.LocalNovaPerf
+import com.example.ui.components.ChannelAuthorProfileSheet
+import com.example.ui.components.ChannelAuthorsDiscoveryStrip
 import com.example.ui.components.FullScreenVideoStreamDialog
+import com.example.ui.components.ShareVideoToChatSheet
+import com.example.ui.components.UploadVideoBottomSheet
+import com.example.ui.components.VideoCommentsSheet
 import com.example.ui.components.applyCenterCropMatrix
+import com.example.ui.components.releaseMediaPlayerAsync
 import com.example.ui.theme.NovaCyan
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 enum class VideoHubSubTab(val labelRu: String, val testTag: String) {
   REGULAR("Видео", "videos_tab_regular"),
@@ -137,14 +156,73 @@ enum class VideoHubSubTab(val labelRu: String, val testTag: String) {
 fun VideosHubScreen(
   modifier: Modifier = Modifier,
   initialSubTab: VideoHubSubTab = VideoHubSubTab.REGULAR,
+  remotePublicVideos: List<NovaVideoItem> = emptyList(),
+  remoteVideoChannels: List<NovaVideoChannel> = emptyList(),
+  currentUserId: String = "",
+  myProfile: DirectoryProfile? = null,
+  userOwnedChatChannels: List<ChatRoom> = emptyList(),
+  isPublishingRemoteVideo: Boolean = false,
+  onPublishPublicVideo: ((
+    videoId: String,
+    title: String,
+    description: String,
+    category: String,
+    kind: NovaVideoKind,
+    localFilePath: String,
+    durationSec: Int,
+    channelId: String,
+    channelTitle: String,
+    channelHandle: String,
+    channelAvatarEmoji: String,
+    channelDescription: String,
+    linkedChatId: String,
+    accentStartArgb: Long,
+    accentEndArgb: Long,
+  ) -> Unit)? = null,
+  onToggleRemoteVideoReaction: ((String, NovaVideoReaction) -> Unit)? = null,
+  onRecordRemoteVideoView: ((String) -> Unit)? = null,
+  onToggleRemoteChannelSubscription: ((String) -> Unit)? = null,
+  onDeleteRemotePublicVideo: ((String) -> Unit)? = null,
+  onOpenLinkedChatChannel: ((String) -> Unit)? = null,
+  observeRemoteVideoComments: ((String) -> Flow<List<NovaVideoComment>>)? = null,
+  onAddRemoteVideoComment: ((videoId: String, text: String, parentCommentId: String, onResult: (Boolean, String?) -> Unit) -> Unit)? = null,
+  onToggleRemoteVideoCommentLike: ((videoId: String, commentId: String) -> Unit)? = null,
+  onDeleteRemoteVideoComment: ((videoId: String, commentId: String) -> Unit)? = null,
+  availableChats: List<ChatRoom> = emptyList(),
+  onShareVideoToChat: ((chatRoom: ChatRoom, video: NovaVideoItem, comment: String) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val store = remember(context) { NovaVideoHubStore(context.applicationContext) }
-  var snapshot by remember(store) { mutableStateOf(store.loadSnapshot()) }
+  var snapshot by remember(store) {
+    mutableStateOf(
+      NovaVideoHubStore.buildSnapshot(
+        remoteVideos = remotePublicVideos,
+        remoteChannels = remoteVideoChannels,
+        currentUid = currentUserId,
+      ),
+    )
+  }
+
+  LaunchedEffect(store, remotePublicVideos, remoteVideoChannels, currentUserId) {
+    snapshot = withContext(Dispatchers.IO) {
+      store.loadSnapshot(
+        remoteVideos = remotePublicVideos,
+        remoteChannels = remoteVideoChannels,
+        currentUid = currentUserId,
+      )
+    }
+  }
 
   var activeSubTab by remember { mutableStateOf(initialSubTab) }
   var selectedCategory by remember { mutableStateOf("Все") }
+  var selectedChannelFilterId by remember { mutableStateOf<String?>(null) }
+  var inspectedChannel by remember { mutableStateOf<NovaVideoChannel?>(null) }
+  var commentTargetVideo by remember { mutableStateOf<NovaVideoItem?>(null) }
+  var shareTargetVideo by remember { mutableStateOf<NovaVideoItem?>(null) }
+  var localComments by remember { mutableStateOf<List<NovaVideoComment>>(emptyList()) }
+  var isSendingComment by remember { mutableStateOf(false) }
+  var commentErrorText by remember { mutableStateOf<String?>(null) }
   var searchVisible by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   var activeFullScreenVideo by remember { mutableStateOf<NovaVideoItem?>(null) }
@@ -159,6 +237,87 @@ fun VideosHubScreen(
     }
   }
 
+  fun toggleLikeAsync(item: NovaVideoItem) {
+    scope.launch {
+      val updated = withContext(Dispatchers.IO) {
+        store.toggleLike(item.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      snapshot = updated
+      if (item.authorUid.isNotBlank()) {
+        onToggleRemoteVideoReaction?.invoke(item.id, updated.reactionFor(item.id))
+      }
+    }
+  }
+
+  fun toggleDislikeAsync(item: NovaVideoItem) {
+    scope.launch {
+      val updated = withContext(Dispatchers.IO) {
+        store.toggleDislike(item.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      snapshot = updated
+      if (item.authorUid.isNotBlank()) {
+        onToggleRemoteVideoReaction?.invoke(item.id, updated.reactionFor(item.id))
+      }
+    }
+  }
+
+  fun toggleFavoriteAsync(item: NovaVideoItem, feedbackOnRemoveOnly: Boolean = false) {
+    val wasFav = snapshot.isFavorite(item.id)
+    scope.launch {
+      snapshot = withContext(Dispatchers.IO) {
+        store.toggleFavorite(item.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      statusMessage = if (wasFav || feedbackOnRemoveOnly) "Убрано из избранного" else "Добавлено в избранное"
+    }
+  }
+
+  fun toggleChannelSubscriptionAsync(channel: NovaVideoChannel) {
+    val wasSubscribed = snapshot.isSubscribedToChannel(channel.id)
+    scope.launch {
+      val updated = withContext(Dispatchers.IO) {
+        store.toggleChannelSubscription(channel.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      snapshot = updated
+      if (channel.ownerUid.isNotBlank()) {
+        onToggleRemoteChannelSubscription?.invoke(channel.id)
+      }
+      statusMessage = if (wasSubscribed) {
+        "Вы отписались от «${channel.title}»"
+      } else {
+        "Вы подписались на «${channel.title}»"
+      }
+    }
+  }
+
+  fun recordVideoViewAsync(item: NovaVideoItem) {
+    scope.launch {
+      val (isNewView, updated) = withContext(Dispatchers.IO) {
+        store.recordVideoView(item.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      snapshot = updated
+      if (isNewView && item.authorUid.isNotBlank()) {
+        onRecordRemoteVideoView?.invoke(item.id)
+      }
+    }
+  }
+
+  fun openVideoPlayer(item: NovaVideoItem) {
+    activeFullScreenVideo = item
+    recordVideoViewAsync(item)
+  }
+
+  fun deleteUserVideoAsync(item: NovaVideoItem, message: String) {
+    scope.launch {
+      snapshot = withContext(Dispatchers.IO) {
+        store.deleteUserVideo(item.id, remotePublicVideos, remoteVideoChannels, currentUserId)
+      }
+      if (item.authorUid.isNotBlank()) {
+        onDeleteRemotePublicVideo?.invoke(item.id)
+      }
+      statusMessage = message
+    }
+  }
+
   val normalizedQuery = searchQuery.trim().lowercase()
 
   fun matchesQuery(item: NovaVideoItem): Boolean {
@@ -166,12 +325,15 @@ fun VideosHubScreen(
     return item.title.lowercase().contains(normalizedQuery) ||
       item.description.lowercase().contains(normalizedQuery) ||
       item.author.lowercase().contains(normalizedQuery) ||
+      item.channelTitle.lowercase().contains(normalizedQuery) ||
+      item.channelHandle.lowercase().contains(normalizedQuery) ||
       item.category.lowercase().contains(normalizedQuery)
   }
 
-  val regularVideos = remember(snapshot.videos, selectedCategory, normalizedQuery) {
+  val regularVideos = remember(snapshot.videos, selectedCategory, selectedChannelFilterId, normalizedQuery) {
     snapshot.videos
       .filter { it.kind == NovaVideoKind.REGULAR }
+      .filter { selectedChannelFilterId == null || it.resolvedChannelId() == selectedChannelFilterId }
       .filter {
         when (selectedCategory) {
           "Все" -> true
@@ -182,9 +344,10 @@ fun VideosHubScreen(
       .filter(::matchesQuery)
   }
 
-  val shortVideos = remember(snapshot.videos, normalizedQuery) {
+  val shortVideos = remember(snapshot.videos, selectedChannelFilterId, normalizedQuery) {
     snapshot.videos
       .filter { it.kind == NovaVideoKind.SHORT }
+      .filter { selectedChannelFilterId == null || it.resolvedChannelId() == selectedChannelFilterId }
       .filter(::matchesQuery)
   }
 
@@ -230,7 +393,7 @@ fun VideosHubScreen(
               color = if (isShortsMode) Color.White else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "${snapshot.videos.size} роликов • ${snapshot.favoriteIds.size} в избранном",
+              text = "${snapshot.videos.size} роликов • ${snapshot.channels.size} авторов каналов",
               style = MaterialTheme.typography.labelMedium,
               color = if (isShortsMode) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -364,6 +527,28 @@ fun VideosHubScreen(
       )
     }
 
+    if (isPublishingRemoteVideo) {
+      Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+          Text(
+            text = "Публикация видео в общую ленту для всех пользователей...",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+
     // Content area
     when (activeSubTab) {
       VideoHubSubTab.REGULAR -> {
@@ -371,19 +556,23 @@ fun VideosHubScreen(
           videos = regularVideos,
           snapshot = snapshot,
           selectedCategory = selectedCategory,
+          selectedChannelFilterId = selectedChannelFilterId,
           onSelectCategory = { selectedCategory = it },
-          onPlayVideo = { activeFullScreenVideo = it },
-          onToggleLike = { snapshot = store.toggleLike(it) },
-          onToggleDislike = { snapshot = store.toggleDislike(it) },
-          onToggleFavorite = { item ->
-            val wasFav = snapshot.isFavorite(item.id)
-            snapshot = store.toggleFavorite(item.id)
-            statusMessage = if (wasFav) "Убрано из избранного" else "Добавлено в избранное"
+          onClearChannelFilter = { selectedChannelFilterId = null },
+          onInspectChannel = { inspectedChannel = it },
+          onToggleChannelSubscribe = ::toggleChannelSubscriptionAsync,
+          onPlayVideo = ::openVideoPlayer,
+          onToggleLike = ::toggleLikeAsync,
+          onToggleDislike = ::toggleDislikeAsync,
+          onToggleFavorite = { item -> toggleFavoriteAsync(item) },
+          onOpenComments = { item ->
+            commentErrorText = null
+            commentTargetVideo = item
           },
-          onDeleteUserVideo = { item ->
-            snapshot = store.deleteUserVideo(item.id)
-            statusMessage = "Видео удалено"
-          },
+          onShareVideo = if (availableChats.isNotEmpty() && onShareVideoToChat != null) ({ item ->
+            shareTargetVideo = item
+          }) else null,
+          onDeleteUserVideo = { item -> deleteUserVideoAsync(item, "Видео удалено") },
           onOpenUpload = { showUploadSheet = true },
           modifier = Modifier.weight(1f),
         )
@@ -395,19 +584,22 @@ fun VideosHubScreen(
           snapshot = snapshot,
           isMuted = shortsMuted,
           onToggleMute = { shortsMuted = !shortsMuted },
-          onToggleLike = { snapshot = store.toggleLike(it) },
-          onToggleDislike = { snapshot = store.toggleDislike(it) },
-          onToggleFavorite = { item ->
-            val wasFav = snapshot.isFavorite(item.id)
-            snapshot = store.toggleFavorite(item.id)
-            statusMessage = if (wasFav) "Убрано из избранного" else "Добавлено в избранное"
+          onToggleLike = ::toggleLikeAsync,
+          onToggleDislike = ::toggleDislikeAsync,
+          onToggleFavorite = { item -> toggleFavoriteAsync(item) },
+          onOpenComments = { item ->
+            commentErrorText = null
+            commentTargetVideo = item
           },
-          onOpenFullScreen = { activeFullScreenVideo = it },
+          onShareVideo = if (availableChats.isNotEmpty() && onShareVideoToChat != null) ({ item ->
+            shareTargetVideo = item
+          }) else null,
+          onInspectChannel = { inspectedChannel = it },
+          onToggleChannelSubscribe = ::toggleChannelSubscriptionAsync,
+          onOpenFullScreen = ::openVideoPlayer,
+          onRecordView = ::recordVideoViewAsync,
           onOpenUpload = { showUploadSheet = true },
-          onDeleteUserVideo = { item ->
-            snapshot = store.deleteUserVideo(item.id)
-            statusMessage = "Короткое видео удалено"
-          },
+          onDeleteUserVideo = { item -> deleteUserVideoAsync(item, "Короткое видео удалено") },
           modifier = Modifier.weight(1f),
         )
       }
@@ -416,17 +608,20 @@ fun VideosHubScreen(
         FavoritesVideosFeed(
           videos = favoriteVideos,
           snapshot = snapshot,
-          onPlayVideo = { activeFullScreenVideo = it },
-          onToggleLike = { snapshot = store.toggleLike(it) },
-          onToggleDislike = { snapshot = store.toggleDislike(it) },
-          onToggleFavorite = { item ->
-            snapshot = store.toggleFavorite(item.id)
-            statusMessage = "Убрано из избранного"
+          onPlayVideo = ::openVideoPlayer,
+          onInspectChannel = { inspectedChannel = it },
+          onToggleChannelSubscribe = ::toggleChannelSubscriptionAsync,
+          onToggleLike = ::toggleLikeAsync,
+          onToggleDislike = ::toggleDislikeAsync,
+          onToggleFavorite = { item -> toggleFavoriteAsync(item, feedbackOnRemoveOnly = true) },
+          onOpenComments = { item ->
+            commentErrorText = null
+            commentTargetVideo = item
           },
-          onDeleteUserVideo = { item ->
-            snapshot = store.deleteUserVideo(item.id)
-            statusMessage = "Видео удалено"
-          },
+          onShareVideo = if (availableChats.isNotEmpty() && onShareVideoToChat != null) ({ item ->
+            shareTargetVideo = item
+          }) else null,
+          onDeleteUserVideo = { item -> deleteUserVideoAsync(item, "Видео удалено") },
           onBrowseRegular = { activeSubTab = VideoHubSubTab.REGULAR },
           onBrowseShorts = { activeSubTab = VideoHubSubTab.SHORTS },
           modifier = Modifier.weight(1f),
@@ -480,28 +675,75 @@ fun VideosHubScreen(
           context.startActivity(intent)
         }
       },
+      onOpenComments = {
+        commentErrorText = null
+        commentTargetVideo = playing
+      },
     )
   }
 
   if (showUploadSheet) {
     UploadVideoBottomSheet(
+      myProfile = myProfile,
+      currentUserId = currentUserId,
+      userOwnedChatChannels = userOwnedChatChannels,
       onDismiss = { showUploadSheet = false },
-      onSaveVideo = { title, description, category, kind, copied ->
-        snapshot = store.addUserVideo(
-          title = title,
-          description = description,
-          category = category,
-          kind = kind,
-          localFilePath = copied.file.absolutePath,
-          durationSec = copied.durationSec,
-        )
-        showUploadSheet = false
-        activeSubTab = if (kind == NovaVideoKind.SHORT) VideoHubSubTab.SHORTS else VideoHubSubTab.REGULAR
-        if (kind == NovaVideoKind.REGULAR) selectedCategory = "Все"
-        statusMessage = if (kind == NovaVideoKind.SHORT) {
-          "Короткое видео добавлено"
-        } else {
-          "Видео успешно загружено"
+      onSaveVideo = { title, description, category, kind, copied, channelDraft ->
+        val newVideoId = "vid_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val accentStart = if (kind == NovaVideoKind.SHORT) 0xFFEC4899L else 0xFF0EA5E9L
+        val accentEnd = if (kind == NovaVideoKind.SHORT) 0xFF8B5CF6L else 0xFF14B8A6L
+        scope.launch {
+          snapshot = withContext(Dispatchers.IO) {
+            store.addUserVideo(
+              title = title,
+              description = description,
+              category = category,
+              kind = kind,
+              localFilePath = copied.file.absolutePath,
+              durationSec = copied.durationSec,
+              author = channelDraft.channelTitle,
+              videoId = newVideoId,
+              channelId = channelDraft.channelId,
+              channelTitle = channelDraft.channelTitle,
+              channelHandle = channelDraft.channelHandle,
+              channelAvatarEmoji = channelDraft.channelAvatarEmoji,
+              authorUid = currentUserId,
+              linkedChatId = channelDraft.linkedChatId,
+              isPublicForAll = channelDraft.isPublicForAll,
+              remoteVideos = remotePublicVideos,
+              remoteChannels = remoteVideoChannels,
+              currentUid = currentUserId,
+            )
+          }
+          if (channelDraft.isPublicForAll) {
+            onPublishPublicVideo?.invoke(
+              newVideoId,
+              title,
+              description,
+              category,
+              kind,
+              copied.file.absolutePath,
+              copied.durationSec,
+              channelDraft.channelId,
+              channelDraft.channelTitle,
+              channelDraft.channelHandle,
+              channelDraft.channelAvatarEmoji,
+              channelDraft.channelDescription,
+              channelDraft.linkedChatId,
+              accentStart,
+              accentEnd,
+            )
+          }
+          showUploadSheet = false
+          activeSubTab = if (kind == NovaVideoKind.SHORT) VideoHubSubTab.SHORTS else VideoHubSubTab.REGULAR
+          if (kind == NovaVideoKind.REGULAR) selectedCategory = "Все"
+          selectedChannelFilterId = null
+          statusMessage = when {
+            channelDraft.isPublicForAll && onPublishPublicVideo != null ->
+              "Публикация в общую ленту для всех пользователей..."
+            kind == NovaVideoKind.SHORT -> "Короткое видео добавлено"
+            else -> "Видео успешно загружено"
+          }
         }
       },
       copyVideoFile = { uri ->
@@ -516,6 +758,127 @@ fun VideosHubScreen(
       },
     )
   }
+
+  val activeChannel = inspectedChannel
+  if (activeChannel != null) {
+    val latestChannel = snapshot.channels.firstOrNull { it.id == activeChannel.id } ?: activeChannel
+    val channelVideos = remember(snapshot.videos, latestChannel.id) {
+      snapshot.videos.filter { it.resolvedChannelId() == latestChannel.id }
+    }
+    val channelStats = remember(snapshot, latestChannel) {
+      snapshot.statsForChannel(latestChannel)
+    }
+    ChannelAuthorProfileSheet(
+      channel = latestChannel,
+      channelVideos = channelVideos,
+      stats = channelStats,
+      snapshot = snapshot,
+      isSubscribed = snapshot.isSubscribedToChannel(latestChannel.id),
+      subscriberCount = channelStats.subscriberCount,
+      isFilterActive = selectedChannelFilterId == latestChannel.id,
+      onToggleSubscribe = { toggleChannelSubscriptionAsync(latestChannel) },
+      onToggleFilterByChannel = {
+        selectedChannelFilterId = if (selectedChannelFilterId == latestChannel.id) null else latestChannel.id
+      },
+      onPlayVideo = ::openVideoPlayer,
+      onOpenLinkedChat = onOpenLinkedChatChannel,
+      onDismiss = { inspectedChannel = null },
+    )
+  }
+
+  val targetCommentVideo = commentTargetVideo
+  if (targetCommentVideo != null) {
+    val isRemoteCommunityVideo = targetCommentVideo.authorUid.isNotBlank() && observeRemoteVideoComments != null
+    val remoteCommentsFlow = remember(targetCommentVideo.id, isRemoteCommunityVideo) {
+      if (isRemoteCommunityVideo) observeRemoteVideoComments.invoke(targetCommentVideo.id) else emptyFlow()
+    }
+    val remoteComments by remoteCommentsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(targetCommentVideo.id, isRemoteCommunityVideo) {
+      if (!isRemoteCommunityVideo) {
+        localComments = withContext(Dispatchers.IO) { store.loadLocalComments(targetCommentVideo.id) }
+      }
+    }
+
+    val isVideoOwner = (currentUserId.isNotBlank() && targetCommentVideo.authorUid == currentUserId) ||
+      (targetCommentVideo.authorUid.isBlank() && targetCommentVideo.isUserUploaded)
+
+    VideoCommentsSheet(
+      video = targetCommentVideo,
+      comments = if (isRemoteCommunityVideo) remoteComments else localComments,
+      currentUserId = currentUserId,
+      isVideoOwner = isVideoOwner,
+      isSending = isSendingComment,
+      errorText = commentErrorText,
+      onSendComment = { text, parentId ->
+        commentErrorText = null
+        if (isRemoteCommunityVideo && onAddRemoteVideoComment != null) {
+          isSendingComment = true
+          onAddRemoteVideoComment.invoke(targetCommentVideo.id, text, parentId) { ok, err ->
+            isSendingComment = false
+            if (!ok) {
+              commentErrorText = err ?: "Не удалось отправить комментарий"
+            }
+          }
+        } else {
+          scope.launch {
+            val authorName = myProfile?.displayName?.takeIf { it.isNotBlank() } ?: "Вы"
+            localComments = withContext(Dispatchers.IO) {
+              store.addLocalComment(
+                videoId = targetCommentVideo.id,
+                authorUid = currentUserId.ifBlank { "local_self" },
+                authorName = authorName,
+                authorAvatarEmoji = "💬",
+                text = text,
+                parentCommentId = parentId,
+                isCreatorReply = isVideoOwner,
+              )
+            }
+          }
+        }
+      },
+      onToggleLike = { commentId ->
+        if (isRemoteCommunityVideo && onToggleRemoteVideoCommentLike != null) {
+          onToggleRemoteVideoCommentLike.invoke(targetCommentVideo.id, commentId)
+        } else {
+          scope.launch {
+            localComments = withContext(Dispatchers.IO) {
+              store.toggleLocalCommentLike(targetCommentVideo.id, commentId, currentUserId)
+            }
+          }
+        }
+      },
+      onDeleteComment = { commentId ->
+        if (isRemoteCommunityVideo && onDeleteRemoteVideoComment != null) {
+          onDeleteRemoteVideoComment.invoke(targetCommentVideo.id, commentId)
+        } else {
+          scope.launch {
+            localComments = withContext(Dispatchers.IO) {
+              store.deleteLocalComment(targetCommentVideo.id, commentId)
+            }
+          }
+        }
+      },
+      onDismiss = {
+        commentTargetVideo = null
+        commentErrorText = null
+      },
+    )
+  }
+
+  val targetShareVideo = shareTargetVideo
+  if (targetShareVideo != null && onShareVideoToChat != null) {
+    ShareVideoToChatSheet(
+      video = targetShareVideo,
+      chats = availableChats,
+      onSendToChat = { room, comment ->
+        onShareVideoToChat.invoke(room, targetShareVideo, comment)
+        shareTargetVideo = null
+        statusMessage = "Видео отправлено в «${room.title.ifBlank { "чат" }}»"
+      },
+      onDismiss = { shareTargetVideo = null },
+    )
+  }
 }
 
 @Composable
@@ -523,11 +886,17 @@ private fun RegularVideosFeed(
   videos: List<NovaVideoItem>,
   snapshot: NovaVideoHubSnapshot,
   selectedCategory: String,
+  selectedChannelFilterId: String?,
   onSelectCategory: (String) -> Unit,
+  onClearChannelFilter: () -> Unit,
+  onInspectChannel: (NovaVideoChannel) -> Unit,
+  onToggleChannelSubscribe: (NovaVideoChannel) -> Unit,
   onPlayVideo: (NovaVideoItem) -> Unit,
-  onToggleLike: (String) -> Unit,
-  onToggleDislike: (String) -> Unit,
+  onToggleLike: (NovaVideoItem) -> Unit,
+  onToggleDislike: (NovaVideoItem) -> Unit,
   onToggleFavorite: (NovaVideoItem) -> Unit,
+  onOpenComments: (NovaVideoItem) -> Unit,
+  onShareVideo: ((NovaVideoItem) -> Unit)? = null,
   onDeleteUserVideo: (NovaVideoItem) -> Unit,
   onOpenUpload: () -> Unit,
   modifier: Modifier = Modifier,
@@ -557,6 +926,16 @@ private fun RegularVideosFeed(
       }
     }
 
+    item(key = "channel_authors_strip_item") {
+      ChannelAuthorsDiscoveryStrip(
+        channels = snapshot.channels,
+        snapshot = snapshot,
+        selectedChannelFilterId = selectedChannelFilterId,
+        onInspectChannel = onInspectChannel,
+        onClearChannelFilter = onClearChannelFilter,
+      )
+    }
+
     if (videos.isEmpty()) {
       item(key = "regular_empty") {
         EmptyVideosCard(
@@ -568,17 +947,26 @@ private fun RegularVideosFeed(
       }
     } else {
       items(videos, key = { it.id }) { item ->
+        val channel = snapshot.channelFor(item)
         RegularVideoCard(
           item = item,
+          channel = channel,
+          isSubscribedToChannel = snapshot.isSubscribedToChannel(channel.id),
+          channelSubscribers = snapshot.displaySubscribers(channel),
           reaction = snapshot.reactionFor(item.id),
           isFavorite = snapshot.isFavorite(item.id),
           likeCount = snapshot.displayLikes(item),
           dislikeCount = snapshot.displayDislikes(item),
+          viewCount = snapshot.displayViews(item),
           showKindBadge = false,
           onPlay = { onPlayVideo(item) },
-          onLike = { onToggleLike(item.id) },
-          onDislike = { onToggleDislike(item.id) },
+          onInspectChannel = { onInspectChannel(channel) },
+          onToggleSubscribeChannel = { onToggleChannelSubscribe(channel) },
+          onLike = { onToggleLike(item) },
+          onDislike = { onToggleDislike(item) },
           onFavorite = { onToggleFavorite(item) },
+          onComments = { onOpenComments(item) },
+          onShare = if (onShareVideo != null) ({ onShareVideo(item) }) else null,
           onDelete = if (item.isUserUploaded) ({ onDeleteUserVideo(item) }) else null,
           modifier = Modifier
             .fillMaxWidth()
@@ -599,9 +987,13 @@ private fun FavoritesVideosFeed(
   videos: List<NovaVideoItem>,
   snapshot: NovaVideoHubSnapshot,
   onPlayVideo: (NovaVideoItem) -> Unit,
-  onToggleLike: (String) -> Unit,
-  onToggleDislike: (String) -> Unit,
+  onInspectChannel: (NovaVideoChannel) -> Unit,
+  onToggleChannelSubscribe: (NovaVideoChannel) -> Unit,
+  onToggleLike: (NovaVideoItem) -> Unit,
+  onToggleDislike: (NovaVideoItem) -> Unit,
   onToggleFavorite: (NovaVideoItem) -> Unit,
+  onOpenComments: (NovaVideoItem) -> Unit,
+  onShareVideo: ((NovaVideoItem) -> Unit)? = null,
   onDeleteUserVideo: (NovaVideoItem) -> Unit,
   onBrowseRegular: () -> Unit,
   onBrowseShorts: () -> Unit,
@@ -666,17 +1058,26 @@ private fun FavoritesVideosFeed(
       }
     } else {
       items(videos, key = { it.id }) { item ->
+        val channel = snapshot.channelFor(item)
         RegularVideoCard(
           item = item,
+          channel = channel,
+          isSubscribedToChannel = snapshot.isSubscribedToChannel(channel.id),
+          channelSubscribers = snapshot.displaySubscribers(channel),
           reaction = snapshot.reactionFor(item.id),
           isFavorite = snapshot.isFavorite(item.id),
           likeCount = snapshot.displayLikes(item),
           dislikeCount = snapshot.displayDislikes(item),
+          viewCount = snapshot.displayViews(item),
           showKindBadge = true,
           onPlay = { onPlayVideo(item) },
-          onLike = { onToggleLike(item.id) },
-          onDislike = { onToggleDislike(item.id) },
+          onInspectChannel = { onInspectChannel(channel) },
+          onToggleSubscribeChannel = { onToggleChannelSubscribe(channel) },
+          onLike = { onToggleLike(item) },
+          onDislike = { onToggleDislike(item) },
           onFavorite = { onToggleFavorite(item) },
+          onComments = { onOpenComments(item) },
+          onShare = if (onShareVideo != null) ({ onShareVideo(item) }) else null,
           onDelete = if (item.isUserUploaded) ({ onDeleteUserVideo(item) }) else null,
           modifier = Modifier
             .fillMaxWidth()
@@ -690,15 +1091,23 @@ private fun FavoritesVideosFeed(
 @Composable
 private fun RegularVideoCard(
   item: NovaVideoItem,
+  channel: NovaVideoChannel,
+  isSubscribedToChannel: Boolean,
+  channelSubscribers: Int,
   reaction: NovaVideoReaction,
   isFavorite: Boolean,
   likeCount: Int,
   dislikeCount: Int,
+  viewCount: Int,
   showKindBadge: Boolean,
   onPlay: () -> Unit,
+  onInspectChannel: () -> Unit,
+  onToggleSubscribeChannel: () -> Unit,
   onLike: () -> Unit,
   onDislike: () -> Unit,
   onFavorite: () -> Unit,
+  onComments: () -> Unit,
+  onShare: (() -> Unit)? = null,
   onDelete: (() -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
@@ -818,6 +1227,35 @@ private fun RegularVideoCard(
           }
         }
 
+        // Bottom-start views badge on thumbnail
+        Surface(
+          color = Color.Black.copy(alpha = 0.65f),
+          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(12.dp)
+            .testTag("video_views_${item.id}"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Visibility,
+              contentDescription = "Просмотры",
+              tint = NovaCyan,
+              modifier = Modifier.size(13.dp),
+            )
+            Text(
+              text = "${formatCompactCounter(viewCount)} просм.",
+              color = Color.White,
+              style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+
         // Duration pill
         if (item.durationSec > 0) {
           Surface(
@@ -852,12 +1290,120 @@ private fun RegularVideoCard(
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
-        Text(
-          text = item.author,
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary,
-          fontWeight = FontWeight.Medium,
-        )
+
+        // Interactive Channel Author row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Surface(
+            onClick = onInspectChannel,
+            color = Color.Transparent,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .weight(1f)
+              .testTag("video_channel_author_${item.id}"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .height(48.dp)
+                .padding(end = 6.dp),
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .background(
+                    Brush.linearGradient(
+                      listOf(Color(channel.accentStartArgb), Color(channel.accentEndArgb)),
+                    ),
+                  ),
+              ) {
+                Text(text = channel.avatarEmoji.ifBlank { "📺" }, fontSize = 15.sp)
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Text(
+                    text = channel.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                  )
+                  if (channel.isVerified) {
+                    Icon(
+                      imageVector = Icons.Filled.Verified,
+                      contentDescription = "Подтверждённый автор",
+                      tint = NovaCyan,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  }
+                }
+                Text(
+                  text = "${channel.handle} • ${formatCompactCounter(channelSubscribers)} подп.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+
+          Surface(
+            onClick = onToggleSubscribeChannel,
+            color = if (isSubscribedToChannel) {
+              MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+              MaterialTheme.colorScheme.primaryContainer
+            },
+            shape = RoundedCornerShape(14.dp),
+            border = if (isSubscribedToChannel) {
+              BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            } else {
+              null
+            },
+            modifier = Modifier.testTag("video_subscribe_${item.id}"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier
+                .height(48.dp)
+                .padding(horizontal = 12.dp),
+            ) {
+              if (isSubscribedToChannel) {
+                Icon(
+                  imageVector = Icons.Filled.Check,
+                  contentDescription = null,
+                  tint = NovaCyan,
+                  modifier = Modifier.size(14.dp),
+                )
+              }
+              Text(
+                text = if (isSubscribedToChannel) "Подписаны" else "Подписаться",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isSubscribedToChannel) {
+                  MaterialTheme.colorScheme.onSurface
+                } else {
+                  MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                maxLines = 1,
+              )
+            }
+          }
+        }
+
         if (item.description.isNotBlank()) {
           Text(
             text = item.description,
@@ -942,6 +1488,45 @@ private fun RegularVideoCard(
 
           Spacer(modifier = Modifier.weight(1f))
 
+          // Comments button
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = CircleShape,
+          ) {
+            IconButton(
+              onClick = onComments,
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("video_comment_${item.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.ChatBubbleOutline,
+                contentDescription = "Комментарии",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          if (onShare != null) {
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainerHigh,
+              shape = CircleShape,
+            ) {
+              IconButton(
+                onClick = onShare,
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("video_share_${item.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Share,
+                  contentDescription = "Поделиться в чат",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+
           // Favorite toggle
           Surface(
             color = if (isFavorite) Color(0xFFEC4899).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -992,10 +1577,15 @@ private fun ShortsVerticalFeed(
   snapshot: NovaVideoHubSnapshot,
   isMuted: Boolean,
   onToggleMute: () -> Unit,
-  onToggleLike: (String) -> Unit,
-  onToggleDislike: (String) -> Unit,
+  onToggleLike: (NovaVideoItem) -> Unit,
+  onToggleDislike: (NovaVideoItem) -> Unit,
   onToggleFavorite: (NovaVideoItem) -> Unit,
+  onOpenComments: (NovaVideoItem) -> Unit,
+  onShareVideo: ((NovaVideoItem) -> Unit)? = null,
+  onInspectChannel: (NovaVideoChannel) -> Unit,
+  onToggleChannelSubscribe: (NovaVideoChannel) -> Unit,
   onOpenFullScreen: (NovaVideoItem) -> Unit,
+  onRecordView: (NovaVideoItem) -> Unit,
   onOpenUpload: () -> Unit,
   onDeleteUserVideo: (NovaVideoItem) -> Unit,
   modifier: Modifier = Modifier,
@@ -1029,20 +1619,29 @@ private fun ShortsVerticalFeed(
       .testTag("shorts_vertical_pager"),
   ) { pageIndex ->
     val item = videos[pageIndex]
+    val channel = snapshot.channelFor(item)
     val isActivePage = pagerState.currentPage == pageIndex
     ShortVideoPage(
       item = item,
+      channel = channel,
+      isSubscribedToChannel = snapshot.isSubscribedToChannel(channel.id),
       isActivePage = isActivePage,
       isMuted = isMuted,
       reaction = snapshot.reactionFor(item.id),
       isFavorite = snapshot.isFavorite(item.id),
       likeCount = snapshot.displayLikes(item),
       dislikeCount = snapshot.displayDislikes(item),
+      viewCount = snapshot.displayViews(item),
       onToggleMute = onToggleMute,
-      onLike = { onToggleLike(item.id) },
-      onDislike = { onToggleDislike(item.id) },
+      onLike = { onToggleLike(item) },
+      onDislike = { onToggleDislike(item) },
       onFavorite = { onToggleFavorite(item) },
+      onComments = { onOpenComments(item) },
+      onShare = if (onShareVideo != null) ({ onShareVideo(item) }) else null,
+      onInspectChannel = { onInspectChannel(channel) },
+      onToggleSubscribeChannel = { onToggleChannelSubscribe(channel) },
       onOpenFullScreen = { onOpenFullScreen(item) },
+      onViewed = { onRecordView(item) },
       onOpenUpload = onOpenUpload,
       onDelete = if (item.isUserUploaded) ({ onDeleteUserVideo(item) }) else null,
     )
@@ -1052,29 +1651,45 @@ private fun ShortsVerticalFeed(
 @Composable
 private fun ShortVideoPage(
   item: NovaVideoItem,
+  channel: NovaVideoChannel,
+  isSubscribedToChannel: Boolean,
   isActivePage: Boolean,
   isMuted: Boolean,
   reaction: NovaVideoReaction,
   isFavorite: Boolean,
   likeCount: Int,
   dislikeCount: Int,
+  viewCount: Int,
   onToggleMute: () -> Unit,
   onLike: () -> Unit,
   onDislike: () -> Unit,
   onFavorite: () -> Unit,
+  onComments: () -> Unit,
+  onShare: (() -> Unit)? = null,
+  onInspectChannel: () -> Unit,
+  onToggleSubscribeChannel: () -> Unit,
   onOpenFullScreen: () -> Unit,
+  onViewed: () -> Unit,
   onOpenUpload: () -> Unit,
   onDelete: (() -> Unit)?,
 ) {
   val startColor = remember(item.accentStartArgb) { Color(item.accentStartArgb) }
   val endColor = remember(item.accentEndArgb) { Color(item.accentEndArgb) }
 
+  LaunchedEffect(item.id, isActivePage) {
+    if (isActivePage) {
+      onViewed()
+    }
+  }
+
   var retryKey by remember(item.id) { mutableIntStateOf(0) }
   var isUserPaused by remember(item.id, isActivePage) { mutableStateOf(false) }
   var isPrepared by remember(item.id, isActivePage, retryKey) { mutableStateOf(false) }
+  var isBuffering by remember(item.id, isActivePage, retryKey) { mutableStateOf(false) }
   var playerError by remember(item.id, isActivePage, retryKey) { mutableStateOf(false) }
   var progressFraction by remember(item.id, isActivePage, retryKey) { mutableFloatStateOf(0f) }
   var mediaPlayer by remember(item.id, isActivePage, retryKey) { mutableStateOf<MediaPlayer?>(null) }
+  val disposedRef = remember(item.id, isActivePage, retryKey) { AtomicBoolean(false) }
 
   LaunchedEffect(isActivePage, isUserPaused, isPrepared, mediaPlayer) {
     val mp = mediaPlayer ?: return@LaunchedEffect
@@ -1108,13 +1723,26 @@ private fun ShortVideoPage(
     }
   }
 
+  // Timeout watchdog so stalled short video streams fail gracefully instead of spinning forever
+  LaunchedEffect(item.id, isActivePage, retryKey, isPrepared, playerError) {
+    if (isActivePage && !isPrepared && !playerError) {
+      delay(10_000L)
+      if (isActivePage && !isPrepared && !playerError && !disposedRef.get()) {
+        val stalled = mediaPlayer
+        mediaPlayer = null
+        releaseMediaPlayerAsync(stalled)
+        isBuffering = false
+        playerError = true
+      }
+    }
+  }
+
   DisposableEffect(item.id, isActivePage, retryKey) {
     onDispose {
-      runCatching {
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
-      }
+      disposedRef.set(true)
+      val mp = mediaPlayer
       mediaPlayer = null
+      releaseMediaPlayerAsync(mp)
     }
   }
 
@@ -1140,19 +1768,35 @@ private fun ShortVideoPage(
             val tv = this
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
               override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                if (disposedRef.get() || !isActivePage) return
                 runCatching {
                   val mp = MediaPlayer().apply {
                     setDataSource(item.mediaUrlOrPath)
                     setSurface(Surface(st))
                     isLooping = true
+                    setScreenOnWhilePlaying(true)
+                    setOnInfoListener { _, what, _ ->
+                      when (what) {
+                        MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
+                        MediaPlayer.MEDIA_INFO_BUFFERING_END,
+                        MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> isBuffering = false
+                      }
+                      false
+                    }
                     setOnPreparedListener { prepared ->
+                      if (disposedRef.get() || !isActivePage || prepared !== mediaPlayer) {
+                        releaseMediaPlayerAsync(prepared)
+                        return@setOnPreparedListener
+                      }
                       applyCenterCropMatrix(tv, prepared.videoWidth, prepared.videoHeight)
                       isPrepared = true
+                      isBuffering = false
                       val v = if (isMuted) 0f else 1f
                       prepared.setVolume(v, v)
                       if (isActivePage && !isUserPaused) prepared.start()
                     }
                     setOnErrorListener { _, _, _ ->
+                      isBuffering = false
                       playerError = true
                       true
                     }
@@ -1170,11 +1814,10 @@ private fun ShortVideoPage(
               }
 
               override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                runCatching {
-                  mediaPlayer?.stop()
-                  mediaPlayer?.release()
-                }
+                disposedRef.set(true)
+                val mp = mediaPlayer
                 mediaPlayer = null
+                releaseMediaPlayerAsync(mp)
                 return true
               }
 
@@ -1187,7 +1830,7 @@ private fun ShortVideoPage(
     }
 
     // Center loading / pause / retry overlays
-    if (isActivePage && !isPrepared && !playerError) {
+    if (isActivePage && (!isPrepared || isBuffering) && !playerError) {
       CircularProgressIndicator(
         color = Color.White.copy(alpha = 0.85f),
         strokeWidth = 2.5.dp,
@@ -1300,6 +1943,28 @@ private fun ShortVideoPage(
       )
 
       ShortsActionBubble(
+        icon = Icons.Outlined.ChatBubbleOutline,
+        label = "Комм.",
+        active = false,
+        activeTint = NovaCyan,
+        contentDescription = "Открыть комментарии",
+        testTag = "short_comment_${item.id}",
+        onClick = onComments,
+      )
+
+      if (onShare != null) {
+        ShortsActionBubble(
+          icon = Icons.Filled.Share,
+          label = "В чат",
+          active = false,
+          activeTint = NovaCyan,
+          contentDescription = "Поделиться в чат",
+          testTag = "short_share_${item.id}",
+          onClick = onShare,
+        )
+      }
+
+      ShortsActionBubble(
         icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
         label = if (isMuted) "Без зв." else "Звук",
         active = isMuted,
@@ -1332,7 +1997,7 @@ private fun ShortVideoPage(
       }
     }
 
-    // Bottom-left metadata overlay
+    // Bottom-left metadata overlay with clickable Channel Author & Subscribe button
     Column(
       modifier = Modifier
         .align(Alignment.BottomStart)
@@ -1345,25 +2010,138 @@ private fun ShortVideoPage(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Surface(
-          color = Color.White.copy(alpha = 0.22f),
-          shape = RoundedCornerShape(10.dp),
+          onClick = onInspectChannel,
+          color = Color.White.copy(alpha = 0.16f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.28f)),
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .testTag("short_channel_author_${item.id}"),
         ) {
-          Text(
-            text = if (item.isUserUploaded) "Моё короткое" else "Короткое",
-            color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .padding(horizontal = 10.dp),
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(
+                  Brush.linearGradient(
+                    listOf(Color(channel.accentStartArgb), Color(channel.accentEndArgb)),
+                  ),
+                ),
+            ) {
+              Text(text = channel.avatarEmoji.ifBlank { "📺" }, fontSize = 14.sp)
+            }
+            Column {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = channel.title,
+                  color = Color.White,
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (channel.isVerified) {
+                  Icon(
+                    imageVector = Icons.Filled.Verified,
+                    contentDescription = "Подтверждённый автор",
+                    tint = NovaCyan,
+                    modifier = Modifier.size(14.dp),
+                  )
+                }
+              }
+              Text(
+                text = channel.handle,
+                color = Color.White.copy(alpha = 0.78f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
         }
-        Text(
-          text = item.author,
-          color = Color.White.copy(alpha = 0.9f),
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+
+        Surface(
+          onClick = onToggleSubscribeChannel,
+          color = if (isSubscribedToChannel) Color.White.copy(alpha = 0.2f) else NovaCyan,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.testTag("short_subscribe_${item.id}"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .padding(horizontal = 12.dp),
+          ) {
+            Text(
+              text = if (isSubscribedToChannel) "Подписаны" else "Подписаться",
+              color = if (isSubscribedToChannel) Color.White else Color(0xFF042F2E),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Surface(
+          color = Color.Black.copy(alpha = 0.45f),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.testTag("short_views_${item.id}"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Visibility,
+              contentDescription = "Просмотры",
+              tint = NovaCyan,
+              modifier = Modifier.size(13.dp),
+            )
+            Text(
+              text = "${formatCompactCounter(viewCount)} просм.",
+              color = Color.White,
+              style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+              fontWeight = FontWeight.Medium,
+            )
+          }
+        }
+        if (item.isPublicForAll && item.authorUid.isNotBlank()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Public,
+              contentDescription = null,
+              tint = NovaCyan,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = if (item.isUserUploaded) "Ваше короткое для всех" else "Из ленты сообщества",
+              color = NovaCyan,
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
       }
 
       Text(
@@ -1518,275 +2296,6 @@ private fun EmptyVideosCard(
         Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(primaryLabel)
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UploadVideoBottomSheet(
-  onDismiss: () -> Unit,
-  onSaveVideo: (
-    title: String,
-    description: String,
-    category: String,
-    kind: NovaVideoKind,
-    copied: CopiedVideoResult,
-  ) -> Unit,
-  copyVideoFile: suspend (Uri) -> CopiedVideoResult?,
-  discardUnusedFile: (File) -> Unit,
-) {
-  val scope = rememberCoroutineScope()
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-  var title by remember { mutableStateOf("") }
-  var description by remember { mutableStateOf("") }
-  var selectedCategory by remember { mutableStateOf("Мои") }
-  var selectedKind by remember { mutableStateOf(NovaVideoKind.REGULAR) }
-  var isCopying by remember { mutableStateOf(false) }
-  var copiedResult by remember { mutableStateOf<CopiedVideoResult?>(null) }
-  var errorText by remember { mutableStateOf<String?>(null) }
-
-  val pickerLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.PickVisualMedia(),
-  ) { uri ->
-    if (uri != null) {
-      errorText = null
-      isCopying = true
-      scope.launch {
-        val prev = copiedResult
-        val result = copyVideoFile(uri)
-        isCopying = false
-        if (result != null) {
-          if (prev != null) discardUnusedFile(prev.file)
-          copiedResult = result
-          if (title.isBlank()) {
-            title = if (selectedKind == NovaVideoKind.SHORT) "Моё короткое видео" else "Моё видео"
-          }
-        } else {
-          errorText = "Не удалось скопировать выбранное видео."
-        }
-      }
-    }
-  }
-
-  val dismissWithCleanup: () -> Unit = {
-    copiedResult?.let { discardUnusedFile(it.file) }
-    onDismiss()
-  }
-
-  ModalBottomSheet(
-    onDismissRequest = dismissWithCleanup,
-    sheetState = sheetState,
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .imePadding()
-        .navigationBarsPadding()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp, vertical = 10.dp)
-        .testTag("video_upload_sheet"),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "Загрузить видео",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "Видео сохранится на устройстве и появится в ленте.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        IconButton(
-          onClick = dismissWithCleanup,
-          modifier = Modifier.size(48.dp),
-        ) {
-          Icon(Icons.Filled.Close, contentDescription = "Закрыть")
-        }
-      }
-
-      // Zero-permission Photo Picker button
-      Surface(
-        color = if (copiedResult != null) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-          1.dp,
-          if (copiedResult != null) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        onClick = {
-          pickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-          )
-        },
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("upload_pick_video_button"),
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-          modifier = Modifier.padding(16.dp),
-        ) {
-          if (isCopying) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-          } else {
-            Icon(
-              imageVector = if (copiedResult != null) Icons.Filled.Movie else Icons.Filled.UploadFile,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(28.dp),
-            )
-          }
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = when {
-                isCopying -> "Подготовка видео..."
-                copiedResult != null -> "Видео выбрано (${formatVideoDurationSec(copiedResult?.durationSec ?: 0)})"
-                else -> "Выбрать видео из галереи"
-              },
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = if (copiedResult != null) "Нажмите, чтобы заменить файл" else "MP4, MOV, WebM • без лишних разрешений",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-
-      if (errorText != null) {
-        Text(
-          text = errorText.orEmpty(),
-          color = MaterialTheme.colorScheme.error,
-          style = MaterialTheme.typography.bodySmall,
-        )
-      }
-
-      // Format selector: Обычное видео / Короткое (Shorts)
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "Формат",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          FilterChip(
-            selected = selectedKind == NovaVideoKind.REGULAR,
-            onClick = { selectedKind = NovaVideoKind.REGULAR },
-            label = { Text("Обычное видео") },
-            modifier = Modifier
-              .weight(1f)
-              .height(48.dp)
-              .testTag("upload_kind_regular"),
-          )
-          FilterChip(
-            selected = selectedKind == NovaVideoKind.SHORT,
-            onClick = { selectedKind = NovaVideoKind.SHORT },
-            label = { Text("Короткое (Shorts)") },
-            modifier = Modifier
-              .weight(1f)
-              .height(48.dp)
-              .testTag("upload_kind_short"),
-          )
-        }
-      }
-
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = { Text("Название видео") },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("upload_video_title_input"),
-      )
-
-      OutlinedTextField(
-        value = description,
-        onValueChange = { description = it },
-        label = { Text("Описание (необязательно)") },
-        minLines = 2,
-        maxLines = 4,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("upload_video_desc_input"),
-      )
-
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "Категория",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          VIDEO_HUB_CATEGORIES.filter { it != "Все" }.forEach { category ->
-            FilterChip(
-              selected = selectedCategory == category,
-              onClick = { selectedCategory = category },
-              label = { Text(category) },
-              modifier = Modifier.height(48.dp),
-            )
-          }
-        }
-      }
-
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 6.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        OutlinedButton(
-          onClick = dismissWithCleanup,
-          modifier = Modifier
-            .weight(1f)
-            .height(50.dp),
-        ) {
-          Text("Отмена")
-        }
-        Button(
-          onClick = {
-            val result = copiedResult
-            if (result == null) {
-              errorText = "Сначала выберите видео из галереи."
-            } else {
-              onSaveVideo(title, description, selectedCategory, selectedKind, result)
-            }
-          },
-          enabled = !isCopying,
-          modifier = Modifier
-            .weight(1.4f)
-            .height(50.dp)
-            .testTag("upload_video_save_button"),
-        ) {
-          Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Опубликовать")
-        }
       }
     }
   }

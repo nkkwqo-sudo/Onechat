@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -112,7 +116,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +166,7 @@ import com.example.data.model.ChatType
 import com.example.data.model.ChatWallpaperTheme
 import com.example.data.model.DeviceAccountRecord
 import com.example.data.model.DirectoryProfile
+import com.example.data.model.LocalNovaStrings
 import com.example.data.model.MessageType
 import com.example.data.model.NovaChatLinks
 import com.example.data.model.PrivacyAudience
@@ -176,10 +189,17 @@ import com.example.security.configureAppCheck
 import com.example.ui.components.ActiveCallMiniBar
 import com.example.ui.components.AddStatusStorySheet
 import com.example.ui.components.ContactQrShareAndScanDialog
+import com.example.ui.components.DesktopChatInspectorPane
+import com.example.ui.components.DesktopChatWelcomePane
+import com.example.ui.components.DesktopShortcutsDialog
+import com.example.ui.components.DesktopVerticalResizeHandle
 import com.example.ui.components.LocalAvatarCornerStyle
 import com.example.ui.components.LocalNovaGlassBlurDp
+import com.example.ui.components.LocalNovaGlassNeonColor
 import com.example.ui.components.MorphingSquaresNavOrbOverlay
 import com.example.ui.components.NavOrbDestination
+import com.example.ui.components.NovaDesktopSidebarRail
+import com.example.ui.components.rememberNovaDesktopCopy
 import com.example.ui.components.NotificationCalibrationSheet
 import com.example.ui.components.NovaCallOverlayDialog
 import com.example.ui.components.NovaMusicPlayerScreen
@@ -189,6 +209,7 @@ import com.example.ui.components.StatusStoryViewerDialog
 import com.example.ui.components.StickerManagerModalSheet
 import com.example.ui.components.TelegramMusicMiniBar
 import com.example.ui.components.UserQuickActionsSheet
+import com.example.ui.components.VoiceRoomInviteSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsHomeScreen
@@ -197,7 +218,6 @@ import com.example.ui.screens.FeaturesShowcaseScreen
 import com.example.ui.screens.MiniGamesScreen
 import com.example.ui.screens.ProfileAndIdScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.VideosHubScreen
 import com.example.ui.screens.ZavqonAiScreen
 import com.example.ui.screens.onGoogleSignInClicked
 import com.example.ui.theme.NovaMotion
@@ -252,8 +272,6 @@ class SessionScopeViewModel : ViewModel() {
 
 private enum class NovaTab(val labelRu: String) {
   CHATS("Чаты"),
-  PLAYER("Плеер"),
-  VIDEOS("Видео"),
   GAMES("Игры"),
   PROFILE("Профиль"),
   SETTINGS("Настройки"),
@@ -262,8 +280,6 @@ private enum class NovaTab(val labelRu: String) {
 
 private val PRIMARY_PHONE_TABS = listOf(
   NovaTab.CHATS,
-  NovaTab.PLAYER,
-  NovaTab.VIDEOS,
   NovaTab.GAMES,
   NovaTab.PROFILE,
   NovaTab.SETTINGS,
@@ -291,8 +307,35 @@ class MainActivity : FragmentActivity() {
       val globalSettings = rootBootstrap.settings
 
       var passcodeUnlockedOnBoot by remember { mutableStateOf(false) }
-      val rootPerfConfig = remember(context) {
-        NovaPerformanceOptimizer.resolveConfig(context, NovaPerfMode.AUTO)
+      val rootPerfConfig = remember(context, globalSettings.perfMode, globalSettings.liteResourceMode) {
+        NovaPerformanceOptimizer.resolveConfig(
+          context = context,
+          mode = globalSettings.perfMode,
+          liteModeOverride = globalSettings.liteResourceMode,
+        )
+      }
+      val effectivePerfConfig = remember(
+        rootPerfConfig,
+        globalSettings.uiAnimationsEnabled,
+        globalSettings.liquidGlassEnabled,
+        globalSettings.liteResourceMode,
+      ) {
+        val allowAnimations = globalSettings.uiAnimationsEnabled && !globalSettings.liteResourceMode
+        val allowGlass = globalSettings.liquidGlassEnabled && !globalSettings.liteResourceMode
+        val isUltraWeak = globalSettings.liteResourceMode || rootPerfConfig.isUltraLowEnd
+        if (allowAnimations && allowGlass && !isUltraWeak) {
+          rootPerfConfig
+        } else {
+          rootPerfConfig.copy(
+            enablePulseAnimations = if (allowAnimations && !isUltraWeak) rootPerfConfig.enablePulseAnimations else false,
+            enableShimmerEffects = if (allowAnimations && !isUltraWeak) rootPerfConfig.enableShimmerEffects else false,
+            allowInfiniteUiAnimations = if (allowAnimations && !isUltraWeak) rootPerfConfig.allowInfiniteUiAnimations else false,
+            allowBackdropBlur = if (allowAnimations && allowGlass && !isUltraWeak) rootPerfConfig.allowBackdropBlur else false,
+            imageCrossfadeMs = if (allowAnimations && !isUltraWeak) rootPerfConfig.imageCrossfadeMs else 0,
+            wallpaperPatternDetailLevel = if (isUltraWeak) 0 else rootPerfConfig.wallpaperPatternDetailLevel,
+            cardShadowElevationDp = if (isUltraWeak || !allowGlass) 0 else rootPerfConfig.cardShadowElevationDp,
+          )
+        }
       }
       val systemDark = isSystemInDarkTheme()
       val isDarkBars = when (globalSettings.themeMode) {
@@ -318,10 +361,14 @@ class MainActivity : FragmentActivity() {
         themeMode = globalSettings.themeMode,
         messengerAccent = globalSettings.messengerAccent,
         appFont = globalSettings.appFont,
+        appLanguage = globalSettings.appLanguage,
       ) {
+        val effectiveGlassEnabled = globalSettings.liquidGlassEnabled && !globalSettings.liteResourceMode
         CompositionLocalProvider(
-          LocalNovaPerf provides rootPerfConfig,
-          LocalNovaGlassBlurDp provides globalSettings.glassBlurIntensityDp,
+          LocalNovaPerf provides effectivePerfConfig,
+          LocalNovaGlassBlurDp provides if (globalSettings.uiAnimationsEnabled && effectiveGlassEnabled) globalSettings.glassBlurIntensityDp else 0f,
+          LocalNovaGlassNeonColor provides globalSettings.glassNeonColor,
+          com.example.ui.components.LocalNovaLiquidGlassEnabled provides effectiveGlassEnabled,
           LocalAvatarCornerStyle provides globalSettings.avatarCornerStyle,
         ) {
           val hasPinLock =
@@ -339,7 +386,7 @@ class MainActivity : FragmentActivity() {
 
           AnimatedContent(
             targetState = isLockedBoot,
-            transitionSpec = { NovaMotion.lockTransition(rootPerfConfig) },
+            transitionSpec = { NovaMotion.lockTransition(effectivePerfConfig) },
             label = "passcode_lock_transition",
           ) { locked ->
             if (locked) {
@@ -377,6 +424,28 @@ class MainActivity : FragmentActivity() {
     setIntent(intent)
     configureAppCheck(this, intent)
     latestLaunchIntent = intent
+  }
+
+  override fun onProvideKeyboardShortcuts(
+    data: MutableList<KeyboardShortcutGroup>?,
+    menu: Menu?,
+    deviceId: Int,
+  ) {
+    super.onProvideKeyboardShortcuts(data, menu, deviceId)
+    val items = listOf(
+      KeyboardShortcutInfo("Chats", KeyEvent.KEYCODE_1, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Games", KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Profile", KeyEvent.KEYCODE_3, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Settings", KeyEvent.KEYCODE_4, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Next chat", KeyEvent.KEYCODE_TAB, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Search chats", KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Saved Notes", KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Mute / unmute chat", KeyEvent.KEYCODE_M, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Pin / unpin chat", KeyEvent.KEYCODE_P, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Toggle info panel", KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON),
+      KeyboardShortcutInfo("Keyboard shortcuts", KeyEvent.KEYCODE_SLASH, KeyEvent.META_CTRL_ON),
+    )
+    data?.add(KeyboardShortcutGroup("Notechat Desktop", items))
   }
 }
 
@@ -712,13 +781,20 @@ private fun NovaAuthenticatedShell(
   val remoteStickers by viewModel.remoteStickers.collectAsStateWithLifecycle()
   val isLoadingStickers by viewModel.isLoadingStickers.collectAsStateWithLifecycle()
   val voiceTranscripts by viewModel.voiceTranscripts.collectAsStateWithLifecycle()
+  val voiceTranscriptEntries by viewModel.voiceTranscriptEntries.collectAsStateWithLifecycle()
   val transcribingVoiceIds by viewModel.transcribingVoiceIds.collectAsStateWithLifecycle()
+  val translatedMessages by viewModel.translatedMessages.collectAsStateWithLifecycle()
+  val translatingMessageIds by viewModel.translatingMessageIds.collectAsStateWithLifecycle()
   val deviceAccounts by viewModel.deviceAccounts.collectAsStateWithLifecycle()
   val resolvedPeerMap by viewModel.resolvedPeerMap.collectAsStateWithLifecycle()
   val typingIndicatorLabel by viewModel.typingIndicatorLabel.collectAsStateWithLifecycle()
   val pinnedChatIds by viewModel.pinnedChatIds.collectAsStateWithLifecycle()
   val installedStickerPackIds by viewModel.installedStickerPackIds.collectAsStateWithLifecycle()
   val customStickerPacks by viewModel.customStickerPacks.collectAsStateWithLifecycle()
+  val favoriteCustomStickers by viewModel.favoriteCustomStickers.collectAsStateWithLifecycle()
+  val stickerCloudSyncState by viewModel.stickerCloudSyncState.collectAsStateWithLifecycle()
+  val publicStickerPacksState by viewModel.publicStickerPacksState.collectAsStateWithLifecycle()
+  val isPublishingMarketPack by viewModel.isPublishingMarketPack.collectAsStateWithLifecycle()
   val directAliases by viewModel.directAliases.collectAsStateWithLifecycle()
   val peerNotes by viewModel.peerNotes.collectAsStateWithLifecycle()
   val directContactUids by viewModel.directContactUids.collectAsStateWithLifecycle()
@@ -745,6 +821,10 @@ private fun NovaAuthenticatedShell(
   val analyticsMessagesByChat by viewModel.analyticsMessagesByChat.collectAsStateWithLifecycle()
   val chatSelfDestructTimers by viewModel.chatSelfDestructTimers.collectAsStateWithLifecycle()
   val chatGamesById by viewModel.chatGamesById.collectAsStateWithLifecycle()
+  val publicVideos by viewModel.publicVideos.collectAsStateWithLifecycle()
+  val publicVideoChannels by viewModel.publicVideoChannels.collectAsStateWithLifecycle()
+  val userOwnedChatChannels by viewModel.userOwnedChatChannels.collectAsStateWithLifecycle()
+  val isPublishingPublicVideo by viewModel.isPublishingPublicVideo.collectAsStateWithLifecycle()
   var postUpdateSplashBanner by remember(currentUserId) { mutableStateOf<String?>(null) }
   val activeSecretTimersCount = remember(chatSelfDestructTimers) {
     chatSelfDestructTimers.values.count { it > 0 }
@@ -805,28 +885,32 @@ private fun NovaAuthenticatedShell(
     }
   }
 
+  val uiStrings = LocalNovaStrings.current
   var currentTab by remember(currentUserId) { mutableStateOf(NovaTab.CHATS) }
+  LaunchedEffect(settings.showGamesTab) {
+    if (!settings.showGamesTab && currentTab == NovaTab.GAMES) {
+      currentTab = NovaTab.CHATS
+    }
+  }
   var isNavOrbExpanded by remember(currentUserId) { mutableStateOf(false) }
   var hasPickedTabFromOrb by remember(currentUserId) { mutableStateOf(false) }
   val navHaptic = LocalHapticFeedback.current
-  val buildNavOrbDestinations: (List<NovaTab>) -> List<NavOrbDestination<NovaTab>> = remember {
+  val buildNavOrbDestinations: (List<NovaTab>) -> List<NavOrbDestination<NovaTab>> = remember(uiStrings) {
     { tabs ->
       tabs.map { tab ->
-        val (selectedIcon, unselectedIcon, accent) = when (tab) {
-          NovaTab.CHATS -> Triple(Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, androidx.compose.ui.graphics.Color(0xFF0EA5E9))
-          NovaTab.PLAYER -> Triple(Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, androidx.compose.ui.graphics.Color(0xFF8B5CF6))
-          NovaTab.VIDEOS -> Triple(Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, androidx.compose.ui.graphics.Color(0xFFEC4899))
-          NovaTab.GAMES -> Triple(Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports, androidx.compose.ui.graphics.Color(0xFFF59E0B))
-          NovaTab.PROFILE -> Triple(Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle, androidx.compose.ui.graphics.Color(0xFF10B981))
-          NovaTab.SETTINGS -> Triple(Icons.Filled.Settings, Icons.Outlined.Settings, androidx.compose.ui.graphics.Color(0xFF64748B))
-          NovaTab.CONSOLE -> Triple(Icons.Filled.Terminal, Icons.Outlined.Terminal, com.example.ui.theme.NovaCyan)
+        val (selectedIcon, unselectedIcon, accent, tabLabel) = when (tab) {
+          NovaTab.CHATS -> listOf(Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, androidx.compose.ui.graphics.Color(0xFF0EA5E9), uiStrings.tabChats)
+          NovaTab.GAMES -> listOf(Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports, androidx.compose.ui.graphics.Color(0xFFF59E0B), uiStrings.tabGames)
+          NovaTab.PROFILE -> listOf(Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle, androidx.compose.ui.graphics.Color(0xFF10B981), uiStrings.tabProfile)
+          NovaTab.SETTINGS -> listOf(Icons.Filled.Settings, Icons.Outlined.Settings, androidx.compose.ui.graphics.Color(0xFF64748B), uiStrings.tabSettings)
+          NovaTab.CONSOLE -> listOf(Icons.Filled.Terminal, Icons.Outlined.Terminal, com.example.ui.theme.NovaCyan, uiStrings.tabConsole)
         }
         NavOrbDestination(
           key = tab,
-          label = tab.labelRu,
-          selectedIcon = selectedIcon,
-          unselectedIcon = unselectedIcon,
-          accentColor = accent,
+          label = tabLabel as String,
+          selectedIcon = selectedIcon as androidx.compose.ui.graphics.vector.ImageVector,
+          unselectedIcon = unselectedIcon as androidx.compose.ui.graphics.vector.ImageVector,
+          accentColor = accent as androidx.compose.ui.graphics.Color,
           testTag = "bottom_tab_${tab.name}",
         )
       }
@@ -844,6 +928,7 @@ private fun NovaAuthenticatedShell(
   var showVoiceCallTestPicker by remember(currentUserId) { mutableStateOf(false) }
   var showVideoNoteTestRecorder by remember(currentUserId) { mutableStateOf(false) }
   var showNotificationCalibrationSheet by remember(currentUserId) { mutableStateOf(false) }
+  var showVoiceRoomInviteSheetForCall by remember(currentUserId) { mutableStateOf<com.example.data.model.NovaCallSession?>(null) }
   var inspectedUser by remember(currentUserId) { mutableStateOf<DirectoryProfile?>(null) }
   var viewingStoryGroup by remember(currentUserId) {
     mutableStateOf<Pair<List<UserStatusStory>, UserStatusStory>?>(null)
@@ -857,6 +942,10 @@ private fun NovaAuthenticatedShell(
   var qrSheetInitialScanTab by remember(currentUserId) { mutableStateOf(false) }
   var qrInitialRawPayload by remember(currentUserId) { mutableStateOf<String?>(null) }
   var updateDetailsDialogInfo by remember(currentUserId) { mutableStateOf<AppUpdateInfo?>(null) }
+  var showDesktopShortcutsDialog by remember(currentUserId) { mutableStateOf(false) }
+  var desktopSidebarUserExpanded by remember(currentUserId) { mutableStateOf<Boolean?>(null) }
+  var isDesktopInspectorVisible by remember(currentUserId) { mutableStateOf(true) }
+  var desktopListPaneWidthDp by remember(currentUserId) { mutableStateOf(336f) }
   val snackbarHostState = remember(currentUserId) { SnackbarHostState() }
 
   val pickMusicFilesLauncher = rememberLauncherForActivityResult(
@@ -983,7 +1072,7 @@ private fun NovaAuthenticatedShell(
       val dataStr = intent.dataString.orEmpty()
       when {
         openPlayer -> {
-          currentTab = NovaTab.PLAYER
+          showMusicPlayerSheet = true
         }
         openChatId.isNotBlank() -> {
           currentTab = NovaTab.CHATS
@@ -1064,7 +1153,10 @@ private fun NovaAuthenticatedShell(
           isSendingVoice = isSendingVoice,
           isSendingMedia = isSendingMedia,
           voiceTranscripts = voiceTranscripts,
+          voiceTranscriptEntries = voiceTranscriptEntries,
           transcribingVoiceIds = transcribingVoiceIds,
+          translatedMessages = translatedMessages,
+          translatingMessageIds = translatingMessageIds,
           remoteStickers = remoteStickers,
           isLoadingStickers = isLoadingStickers,
           highlightedMessageId = highlightedMessageId,
@@ -1077,6 +1169,7 @@ private fun NovaAuthenticatedShell(
           viewerSharesLastSeen = viewerSharesLastSeen,
           installedStickerPackIds = installedStickerPackIds,
           customStickerPacks = customStickerPacks,
+          favoriteCustomStickers = favoriteCustomStickers,
           storageStickerPacksList = storageStickerPacksList,
           installedStoragePackIds = installedStoragePackIds,
           storagePacksError = storagePacksError,
@@ -1091,6 +1184,7 @@ private fun NovaAuthenticatedShell(
           myPublicKey = myProfile?.publicKey.orEmpty(),
           musicPlayerState = musicPlayerState,
           activeGroupCallsByChatId = activeGroupCallsByChatId,
+          onInviteToGroupCall = { call -> showVoiceRoomInviteSheetForCall = call },
           recentGifIds = recentGifIds,
           searchFilterCategory = searchFilterCategory,
           recentSearches = recentSearches,
@@ -1101,7 +1195,7 @@ private fun NovaAuthenticatedShell(
           onOpenNotificationCalibration = { showNotificationCalibrationSheet = true },
           onOpenWithBiometricGate = openRoomWithBiometricGate,
           onToggleChatBiometricLockWithAuth = toggleChatBiometricLockWithAuth,
-          onSwitchToPlayer = { currentTab = NovaTab.PLAYER },
+          onSwitchToPlayer = if (settings.showMusicPlayerFeature) ({ showMusicPlayerSheet = true }) else null,
           onSwitchToProfile = { currentTab = NovaTab.PROFILE },
           onSwitchToConsole = { currentTab = NovaTab.CONSOLE },
           onOpenFeatures = { showFeaturesScreen = true },
@@ -1118,44 +1212,11 @@ private fun NovaAuthenticatedShell(
           onOpenUpdateDetails = { updateDetailsDialogInfo = it },
           onOpenStickerManager = { showStickerManager = true },
           onExpandActiveCall = { viewModel.expandCall() },
-          modifier = Modifier.fillMaxSize(),
-        )
-      }
-      NovaTab.PLAYER -> {
-        NovaMusicPlayerScreen(
-          playerState = musicPlayerState,
-          localTracks = importedMusicTracks,
-          playlists = musicPlaylists,
-          favoriteTrackIds = favoriteMusicTrackIds,
-          onPlayTrack = viewModel::playMusicTrack,
-          onTogglePlayPause = viewModel::toggleMusicPlayPause,
-          onPrevious = viewModel::playPreviousMusicTrack,
-          onNext = viewModel::playNextMusicTrack,
-          onSeekFraction = viewModel::seekMusicFraction,
-          onSeekByMs = viewModel::seekMusicByMs,
-          onCycleSpeed = viewModel::cycleMusicPlaybackSpeed,
-          onToggleShuffle = viewModel::toggleMusicShuffle,
-          onCycleRepeat = viewModel::cycleMusicRepeat,
-          onToggleFavorite = viewModel::toggleFavoriteMusicTrack,
-          onImportAudioFiles = {
-            pickMusicFilesLauncher.launch(arrayOf("audio/*"))
-          },
-          onRemoveLocalTrack = viewModel::removeImportedMusicTrack,
-          onCreatePlaylist = viewModel::createMusicPlaylist,
-          onToggleTrackInPlaylist = viewModel::toggleTrackInMusicPlaylist,
-          onDeletePlaylist = viewModel::deleteMusicPlaylist,
-          onResolveCoverArt = viewModel::resolveMusicCoverArt,
-          onSelectEqPreset = viewModel::setMusicEqPreset,
-          onSetSleepTimerMinutes = viewModel::setMusicSleepTimerMinutes,
-          onToggleStopAfterTrack = viewModel::toggleMusicStopAfterCurrentTrack,
-          onStopPlayback = viewModel::stopMusicPlayer,
-          isDarkTheme = isDarkTheme,
-          onToggleDarkTheme = toggleDarkTheme,
-          modifier = Modifier.fillMaxSize(),
-        )
-      }
-      NovaTab.VIDEOS -> {
-        VideosHubScreen(
+          desktopListPaneWidthDp = desktopListPaneWidthDp,
+          onResizeDesktopListPane = { next -> desktopListPaneWidthDp = next.coerceIn(256f, 440f) },
+          isDesktopInspectorVisible = isDesktopInspectorVisible,
+          onSetDesktopInspectorVisible = { isDesktopInspectorVisible = it },
+          onOpenDesktopShortcuts = { showDesktopShortcutsDialog = true },
           modifier = Modifier.fillMaxSize(),
         )
       }
@@ -1194,7 +1255,7 @@ private fun NovaAuthenticatedShell(
           onRemoveDeviceAccount = viewModel::removeDeviceAccount,
           isDeletingAccount = isDeletingAccount,
           onDeleteAccount = handleDeleteAccount,
-          animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+          animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
           onSelectAvatarAnimation = viewModel::updateAvatarAnimation,
           onSaveProfileExtras = viewModel::updateProfileExtras,
           lastSeenVisibility = settings.lastSeenVisibility,
@@ -1217,6 +1278,11 @@ private fun NovaAuthenticatedShell(
           onUpdateProfileInterests = viewModel::setProfileInterests,
           chatsCount = chatsList.size,
           miniGamesTotalScore = miniGamesTotalScore,
+          shareListeningStatus = settings.shareListeningStatus,
+          isMusicPlaying = musicPlayerState.isPlaying,
+          showMusicFeature = settings.showMusicPlayerFeature,
+          onToggleShareListening = viewModel::setShareListeningStatus,
+          onOpenMusicPlayer = { showMusicPlayerSheet = true },
           modifier = Modifier.fillMaxSize(),
         )
       }
@@ -1288,6 +1354,7 @@ private fun NovaAuthenticatedShell(
           onSetDefaultBubbleShape = viewModel::setDefaultBubbleShape,
           onSetDefaultDirectSelfDestructSec = viewModel::setDefaultDirectSelfDestructSec,
           onResetAppearanceDefaults = viewModel::resetAppearanceDefaults,
+          onSetUiAnimationsEnabled = viewModel::setUiAnimationsEnabled,
           onSetAnimatedAvatarsEnabled = viewModel::setAnimatedAvatarsEnabled,
           onSetAutoPlayGifs = viewModel::setAutoPlayGifs,
           onSetHapticFeedbackEnabled = viewModel::setHapticFeedbackEnabled,
@@ -1330,6 +1397,17 @@ private fun NovaAuthenticatedShell(
           onOpenNotificationCalibration = { showNotificationCalibrationSheet = true },
           analyticsMessagesByChat = analyticsMessagesByChat,
           peerDisplayNames = peerDisplayNamesMap,
+          onSetLiquidGlassEnabled = viewModel::setLiquidGlassEnabled,
+          onSetAppLanguage = viewModel::setAppLanguage,
+          onSetTranslationLanguage = viewModel::setTranslationLanguage,
+          onSetVoiceTranscriptionLanguage = viewModel::setVoiceTranscriptionLanguage,
+          onSetAutoTranslateIncomingMessages = viewModel::setAutoTranslateIncomingMessages,
+          onSetLiteResourceMode = viewModel::setLiteResourceMode,
+          onSetShowStoriesStrip = viewModel::setShowStoriesStrip,
+          onSetShowGamesTab = viewModel::setShowGamesTab,
+          onSetShowMusicPlayerFeature = viewModel::setShowMusicPlayerFeature,
+          onSetConsolePassword = viewModel::setConsolePassword,
+          onVerifyConsolePassword = viewModel::verifyConsolePassword,
           onOpenConsole = { currentTab = NovaTab.CONSOLE },
           modifier = Modifier.fillMaxSize(),
         )
@@ -1363,7 +1441,7 @@ private fun NovaAuthenticatedShell(
             viewModel.openSavedNotesChat()
             currentTab = NovaTab.CHATS
           },
-          animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+          animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
           onRunCatalogAudit = viewModel::runCatalogAndCacheAudit,
           onRunKeyIntegrityAudit = viewModel::runKeyIntegrityAudit,
           onResolveAllOpenReports = viewModel::resolveAllOpenReports,
@@ -1406,6 +1484,8 @@ private fun NovaAuthenticatedShell(
           onSetPerfMode = viewModel::setPerfMode,
           glassBlurIntensityDp = settings.glassBlurIntensityDp,
           onSetGlassBlurIntensityDp = viewModel::setGlassBlurIntensityDp,
+          glassNeonColor = settings.glassNeonColor,
+          onSetGlassNeonColor = viewModel::setGlassNeonColor,
           encryptMessagesEnabled = settings.encryptMessagesEnabled,
           onSetEncryptMessagesEnabled = viewModel::setEncryptMessagesEnabled,
           keyFingerprint = consoleKeyFingerprint,
@@ -1432,6 +1512,9 @@ private fun NovaAuthenticatedShell(
           onCreateCustomStickerPack = { title, badge, stickers ->
             viewModel.createCustomStickerPack(title, badge, stickers)
           },
+          onCreateCustomStickerPackWithCategory = { title, badge, category, stickers ->
+            viewModel.createCustomStickerPack(title, badge, stickers, category = category)
+          },
           onUploadStickerImageForNewPack = viewModel::uploadStickerImageForNewPack,
           onAddStickerFromPhotoToPack = { packId, label, uri ->
             viewModel.addCustomStickerFromPhoto(packId, label, uri)
@@ -1439,15 +1522,130 @@ private fun NovaAuthenticatedShell(
           onDeleteCustomStickerPack = viewModel::deleteCustomStickerPack,
           onShareStickerPackToChat = viewModel::shareStickerPackToChat,
           onImportCustomStickerPack = viewModel::importCustomStickerPack,
+          favoriteCustomStickers = favoriteCustomStickers,
+          onToggleFavoriteCustomSticker = viewModel::toggleFavoriteCustomSticker,
+          onSyncFavoriteStickersFromStudio = viewModel::syncFavoriteCustomStickersFromJson,
+          stickerCloudSyncState = stickerCloudSyncState,
+          onToggleStickerAutoBackup = viewModel::setStickerAutoBackupEnabled,
+          onBackupStickerPacksToCloud = { viewModel.backupCustomStickerPacksToFirestore(isAuto = false) },
+          onRestoreStickerPacksFromCloud = viewModel::restoreCustomStickerPacksFromFirestore,
           modifier = Modifier.fillMaxSize(),
         )
       }
     }
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+  val shortcutTabs = remember(settings.showGamesTab) {
+    if (settings.showGamesTab) NovaTab.entries else NovaTab.entries.filter { it != NovaTab.GAMES }
+  }
+
+  BoxWithConstraints(
+    modifier = Modifier
+      .fillMaxSize()
+      .onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type != KeyEventType.KeyDown || keyEvent.nativeKeyEvent.repeatCount > 0) {
+          return@onPreviewKeyEvent false
+        }
+        val ctrl = keyEvent.isCtrlPressed
+        val shift = keyEvent.isShiftPressed
+        when {
+          ctrl && keyEvent.key == Key.One -> {
+            shortcutTabs.getOrNull(0)?.let { currentTab = it }
+            true
+          }
+          ctrl && keyEvent.key == Key.Two -> {
+            shortcutTabs.getOrNull(1)?.let { currentTab = it }
+            true
+          }
+          ctrl && keyEvent.key == Key.Three -> {
+            shortcutTabs.getOrNull(2)?.let { currentTab = it }
+            true
+          }
+          ctrl && keyEvent.key == Key.Four -> {
+            shortcutTabs.getOrNull(3)?.let { currentTab = it }
+            true
+          }
+          ctrl && keyEvent.key == Key.Five -> {
+            shortcutTabs.getOrNull(4)?.let { currentTab = it }
+            true
+          }
+          ctrl && keyEvent.key == Key.Tab -> {
+            if (chatsList.isNotEmpty()) {
+              currentTab = NovaTab.CHATS
+              val idx = chatsList.indexOfFirst { it.id == selectedChat?.id }
+              val nextIdx = if (shift) {
+                if (idx <= 0) chatsList.lastIndex else idx - 1
+              } else {
+                if (idx < 0 || idx >= chatsList.lastIndex) 0 else idx + 1
+              }
+              val nextRoom = chatsList[nextIdx]
+              openRoomWithBiometricGate(nextRoom) { viewModel.selectChat(nextRoom) }
+            }
+            true
+          }
+          ctrl && (keyEvent.key == Key.F || keyEvent.key == Key.K) -> {
+            currentTab = NovaTab.CHATS
+            viewModel.setSearchQuery(searchQuery.ifBlank { " " })
+            if (searchQuery.isBlank()) viewModel.setSearchQuery("")
+            true
+          }
+          ctrl && keyEvent.key == Key.N -> {
+            currentTab = NovaTab.CHATS
+            viewModel.openSavedNotesChat()
+            true
+          }
+          ctrl && keyEvent.key == Key.M && selectedChat != null -> {
+            selectedChat?.id?.let { viewModel.toggleChatMute(it) }
+            true
+          }
+          ctrl && keyEvent.key == Key.P && selectedChat != null -> {
+            selectedChat?.id?.let { viewModel.toggleChatPin(it) }
+            true
+          }
+          ctrl && keyEvent.key == Key.I -> {
+            isDesktopInspectorVisible = !isDesktopInspectorVisible
+            true
+          }
+          (ctrl && keyEvent.key == Key.Slash) || keyEvent.key == Key.F1 -> {
+            showDesktopShortcutsDialog = !showDesktopShortcutsDialog
+            true
+          }
+          keyEvent.key == Key.Escape -> {
+            when {
+              showDesktopShortcutsDialog -> {
+                showDesktopShortcutsDialog = false
+                true
+              }
+              showStickerManager -> {
+                showStickerManager = false
+                true
+              }
+              showMusicPlayerSheet -> {
+                showMusicPlayerSheet = false
+                true
+              }
+              showNotificationCalibrationSheet -> {
+                showNotificationCalibrationSheet = false
+                true
+              }
+              showQrContactSheet -> {
+                showQrContactSheet = false
+                true
+              }
+              searchQuery.isNotBlank() -> {
+                viewModel.setSearchQuery("")
+                true
+              }
+              else -> false
+            }
+          }
+          else -> false
+        }
+      },
+  ) {
     val isCompactHeight = maxHeight < 480.dp
     val useRailNavigation = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 520.dp)
+    val effectiveSidebarExpanded = desktopSidebarUserExpanded ?: (maxWidth >= 1080.dp)
 
     Column(modifier = Modifier.fillMaxSize()) {
       AnimatedVisibility(
@@ -1472,11 +1670,11 @@ private fun NovaAuthenticatedShell(
       }
 
       AnimatedVisibility(
-        visible = currentTab != NovaTab.PLAYER && musicPlayerState.activeTrack != null,
+        visible = settings.showMusicPlayerFeature && !showMusicPlayerSheet && musicPlayerState.activeTrack != null,
       ) {
         TelegramMusicMiniBar(
           playerState = musicPlayerState,
-          onExpand = { currentTab = NovaTab.PLAYER },
+          onExpand = { showMusicPlayerSheet = true },
           onTogglePlayPause = viewModel::toggleMusicPlayPause,
           onPrevious = viewModel::playPreviousMusicTrack,
           onNext = viewModel::playNextMusicTrack,
@@ -1490,14 +1688,47 @@ private fun NovaAuthenticatedShell(
         )
       }
 
+      val visibleTabletTabs = remember(settings.showGamesTab) {
+        if (settings.showGamesTab) NovaTab.entries else NovaTab.entries.filter { it != NovaTab.GAMES }
+      }
+      val visiblePhoneTabs = remember(settings.showGamesTab) {
+        if (settings.showGamesTab) PRIMARY_PHONE_TABS else PRIMARY_PHONE_TABS.filter { it != NovaTab.GAMES }
+      }
+
       Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         if (useRailNavigation) {
-          // Adaptive Tablet / Foldable / Landscape Layout: Split Pane + unified animated squares orb
-          val tabletDestinations = remember { buildNavOrbDestinations(NovaTab.entries) }
-          Box(modifier = Modifier.fillMaxSize()) {
+          // PC / Desktop / Tablet Layout: Persistent left sidebar + multi-pane workspace
+          val tabletDestinations = remember(visibleTabletTabs, uiStrings) { buildNavOrbDestinations(visibleTabletTabs) }
+          Row(modifier = Modifier.fillMaxSize()) {
+            NovaDesktopSidebarRail(
+              destinations = tabletDestinations,
+              selectedKey = currentTab,
+              onSelect = { tab ->
+                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentTab = tab
+                hasPickedTabFromOrb = true
+                isNavOrbExpanded = false
+              },
+              myProfile = myProfile,
+              isNetworkAvailable = isNetworkAvailable,
+              isExpanded = effectiveSidebarExpanded,
+              onToggleExpanded = {
+                desktopSidebarUserExpanded = !effectiveSidebarExpanded
+              },
+              onOpenShortcuts = { showDesktopShortcutsDialog = true },
+              onOpenStickers = { showStickerManager = true },
+              onOpenMusicPlayer = if (settings.showMusicPlayerFeature) ({ showMusicPlayerSheet = true }) else null,
+              onOpenProfile = { currentTab = NovaTab.PROFILE },
+              animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
+            )
+            VerticalDivider(
+              thickness = 0.75.dp,
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
             Scaffold(
               snackbarHost = { SnackbarHost(snackbarHostState) },
               contentWindowInsets = WindowInsets(0, 0, 0, 0),
+              modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { innerPadding ->
               AnimatedContent(
                 targetState = currentTab,
@@ -1516,30 +1747,11 @@ private fun NovaAuthenticatedShell(
                 renderTabScreen(tab, true)
               }
             }
-
-            MorphingSquaresNavOrbOverlay(
-              destinations = tabletDestinations,
-              selectedKey = currentTab,
-              isExpanded = isNavOrbExpanded,
-              showSelectedIconInOrb = hasPickedTabFromOrb,
-              onToggleExpanded = {
-                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                isNavOrbExpanded = !isNavOrbExpanded
-              },
-              onDismiss = { isNavOrbExpanded = false },
-              onSelect = { tab ->
-                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                currentTab = tab
-                hasPickedTabFromOrb = true
-                isNavOrbExpanded = false
-              },
-              orbAlignment = Alignment.BottomStart,
-            )
           }
         } else {
           // Compact Handheld Layout: unified floating animated squares orb (hidden inside open chat room)
           val showNavOrb = !(currentTab == NovaTab.CHATS && selectedChat != null)
-          val phoneDestinations = remember { buildNavOrbDestinations(PRIMARY_PHONE_TABS) }
+          val phoneDestinations = remember(visiblePhoneTabs, uiStrings) { buildNavOrbDestinations(visiblePhoneTabs) }
           Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
               snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -1620,7 +1832,7 @@ private fun NovaAuthenticatedShell(
                 { viewModel.forceEndGroupCallForAll(call) }
               } else null,
               onInviteGroupCall = if (call.groupCall) {
-                { viewModel.notifyGroupCallInvite(call) }
+                { showVoiceRoomInviteSheetForCall = call }
               } else null,
               onAccept = { viewModel.acceptIncomingCall(call) },
               onEndOrDecline = { viewModel.endOrDeclineCall(call) },
@@ -1632,12 +1844,28 @@ private fun NovaAuthenticatedShell(
           }
         }
 
+        showVoiceRoomInviteSheetForCall?.let { seedCall ->
+          val liveCall = activeCallSession?.takeIf { it.id == seedCall.id }
+            ?: activeGroupCallsByChatId[seedCall.chatId]?.takeIf { it.id == seedCall.id }
+            ?: seedCall
+          val liveRoom = chatsList.firstOrNull { it.id == liveCall.chatId }
+          VoiceRoomInviteSheet(
+            call = liveCall,
+            room = liveRoom,
+            currentUserId = currentUserId,
+            directoryUsers = directoryList,
+            onInviteUser = { user -> viewModel.invitePersonToGroupCall(liveCall, user) },
+            onNotifyAllInChat = { viewModel.notifyGroupCallInvite(liveCall) },
+            onDismiss = { showVoiceRoomInviteSheetForCall = null },
+          )
+        }
+
         if (showQrContactSheet) {
           ContactQrShareAndScanDialog(
             currentUserId = currentUserId,
             myProfile = myProfile,
             publicKeyBase64 = myProfile?.publicKey.orEmpty(),
-            animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+            animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
             initialScanTab = qrSheetInitialScanTab,
             initialRawQrPayload = qrInitialRawPayload,
             onResolveContact = viewModel::resolveQrContact,
@@ -1713,7 +1941,21 @@ private fun NovaAuthenticatedShell(
               viewModel.shareStickerPackToChat(targetChat, payload)
               showStickerManager = false
             },
+            marketPacksState = publicStickerPacksState,
+            currentUserId = currentUserId,
+            isPublishingMarketPack = isPublishingMarketPack,
+            onDownloadMarketPack = viewModel::downloadMarketStickerPack,
+            onToggleLikeMarketPack = viewModel::toggleLikeMarketStickerPack,
+            onPublishMarketPack = viewModel::publishStickerPackToMarket,
+            onDeleteMarketPack = viewModel::deleteMarketStickerPack,
+            onRefreshMarketPacks = viewModel::refreshMarketStickerPacks,
             onDismiss = { showStickerManager = false },
+          )
+        }
+
+        if (showDesktopShortcutsDialog) {
+          DesktopShortcutsDialog(
+            onDismiss = { showDesktopShortcutsDialog = false },
           )
         }
 
@@ -1724,7 +1966,7 @@ private fun NovaAuthenticatedShell(
             viewerUid = currentUserId,
             isViewerContact = peer.userId in directContactUids,
             viewerSharesLastSeen = viewerSharesLastSeen,
-            animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+            animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
             onDismiss = { inspectedUser = null },
             onWriteMessage = { target ->
               inspectedUser = null
@@ -1758,6 +2000,53 @@ private fun NovaAuthenticatedShell(
           ) {
             FeaturesShowcaseScreen(onBack = { showFeaturesScreen = false })
           }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+          visible = showMusicPlayerSheet,
+          enter = androidx.compose.animation.slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+          ) + fadeIn(tween(180)),
+          exit = androidx.compose.animation.slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = tween(220),
+          ) + fadeOut(tween(140)),
+        ) {
+          NovaMusicPlayerScreen(
+            playerState = musicPlayerState,
+            localTracks = importedMusicTracks,
+            playlists = musicPlaylists,
+            favoriteTrackIds = favoriteMusicTrackIds,
+            onPlayTrack = viewModel::playMusicTrack,
+            onTogglePlayPause = viewModel::toggleMusicPlayPause,
+            onPrevious = viewModel::playPreviousMusicTrack,
+            onNext = viewModel::playNextMusicTrack,
+            onSeekFraction = viewModel::seekMusicFraction,
+            onSeekByMs = viewModel::seekMusicByMs,
+            onCycleSpeed = viewModel::cycleMusicPlaybackSpeed,
+            onToggleShuffle = viewModel::toggleMusicShuffle,
+            onCycleRepeat = viewModel::cycleMusicRepeat,
+            onToggleFavorite = viewModel::toggleFavoriteMusicTrack,
+            onImportAudioFiles = {
+              pickMusicFilesLauncher.launch(arrayOf("audio/*"))
+            },
+            onRemoveLocalTrack = viewModel::removeImportedMusicTrack,
+            onCreatePlaylist = viewModel::createMusicPlaylist,
+            onToggleTrackInPlaylist = viewModel::toggleTrackInMusicPlaylist,
+            onDeletePlaylist = viewModel::deleteMusicPlaylist,
+            onResolveCoverArt = viewModel::resolveMusicCoverArt,
+            onSelectEqPreset = viewModel::setMusicEqPreset,
+            onSetCustomEqBand = viewModel::setMusicCustomEqBand,
+            onSetCrossfadeSeconds = viewModel::setMusicCrossfadeSeconds,
+            onSetSleepTimerMinutes = viewModel::setMusicSleepTimerMinutes,
+            onToggleStopAfterTrack = viewModel::toggleMusicStopAfterCurrentTrack,
+            onStopPlayback = viewModel::stopMusicPlayer,
+            isDarkTheme = isDarkTheme,
+            onToggleDarkTheme = toggleDarkTheme,
+            onBack = { showMusicPlayerSheet = false },
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+          )
         }
 
         if (showZavqonAiTestDialog) {
@@ -2022,7 +2311,6 @@ private fun TabIcon(
   val springRotation by animateFloatAsState(
     targetValue = when {
       !selected -> 0f
-      tab == NovaTab.PLAYER -> -8f
       tab == NovaTab.CONSOLE -> 6f
       else -> 0f
     },
@@ -2066,8 +2354,6 @@ private fun TabIcon(
     ) { isSelected ->
       val icon = when (tab) {
         NovaTab.CHATS -> if (isSelected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
-        NovaTab.PLAYER -> if (isSelected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-        NovaTab.VIDEOS -> if (isSelected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
         NovaTab.GAMES -> if (isSelected) Icons.Filled.SportsEsports else Icons.Outlined.SportsEsports
         NovaTab.PROFILE -> if (isSelected) Icons.Filled.AccountCircle else Icons.Outlined.AccountCircle
         NovaTab.SETTINGS -> if (isSelected) Icons.Filled.Settings else Icons.Outlined.Settings
@@ -2173,7 +2459,10 @@ private fun NovaChatsWorkspace(
   isSendingVoice: Boolean,
   isSendingMedia: Boolean,
   voiceTranscripts: Map<String, String>,
+  voiceTranscriptEntries: Map<String, com.example.data.model.VoiceTranscriptEntry>,
   transcribingVoiceIds: Set<String>,
+  translatedMessages: Map<String, com.example.data.model.MessageTranslationEntry>,
+  translatingMessageIds: Set<String>,
   remoteStickers: List<com.example.data.model.RemoteStickerItem>,
   isLoadingStickers: Boolean,
   highlightedMessageId: String?,
@@ -2186,6 +2475,7 @@ private fun NovaChatsWorkspace(
   viewerSharesLastSeen: Boolean,
   installedStickerPackIds: Set<String>,
   customStickerPacks: List<com.example.data.model.CustomStickerPack>,
+  favoriteCustomStickers: List<com.example.data.model.CustomStickerItem> = emptyList(),
   storageStickerPacksList: List<com.example.data.model.StorageStickerPack>,
   installedStoragePackIds: Set<String>,
   storagePacksError: String?,
@@ -2200,6 +2490,7 @@ private fun NovaChatsWorkspace(
   myPublicKey: String,
   musicPlayerState: com.example.data.model.NovaMusicPlayerState,
   activeGroupCallsByChatId: Map<String, com.example.data.model.NovaCallSession>,
+  onInviteToGroupCall: (com.example.data.model.NovaCallSession) -> Unit = {},
   recentGifIds: List<String>,
   searchFilterCategory: com.example.data.model.SearchFilterCategory,
   recentSearches: List<String>,
@@ -2210,7 +2501,7 @@ private fun NovaChatsWorkspace(
   onOpenNotificationCalibration: () -> Unit,
   onOpenWithBiometricGate: (ChatRoom, () -> Unit) -> Unit,
   onToggleChatBiometricLockWithAuth: (ChatRoom, Boolean) -> Unit,
-  onSwitchToPlayer: () -> Unit,
+  onSwitchToPlayer: (() -> Unit)?,
   onSwitchToProfile: () -> Unit,
   onSwitchToConsole: () -> Unit,
   onOpenFeatures: () -> Unit,
@@ -2221,6 +2512,11 @@ private fun NovaChatsWorkspace(
   onOpenUpdateDetails: (AppUpdateInfo) -> Unit,
   onOpenStickerManager: () -> Unit,
   onExpandActiveCall: () -> Unit,
+  desktopListPaneWidthDp: Float = 336f,
+  onResizeDesktopListPane: (Float) -> Unit = {},
+  isDesktopInspectorVisible: Boolean = true,
+  onSetDesktopInspectorVisible: (Boolean) -> Unit = {},
+  onOpenDesktopShortcuts: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -2280,6 +2576,7 @@ private fun NovaChatsWorkspace(
       onToggleVoicePlayback = viewModel::toggleVoicePlayback,
       onSeekVoicePlayback = viewModel::seekVoicePlayback,
       onCycleVoiceSpeed = viewModel::cycleVoicePlaybackSpeed,
+      onSetVoiceSpeed = viewModel::setVoicePlaybackSpeed,
       voiceTranscripts = voiceTranscripts,
       transcribingVoiceIds = transcribingVoiceIds,
       onTranscribeVoice = viewModel::transcribeVoiceMessage,
@@ -2324,13 +2621,16 @@ private fun NovaChatsWorkspace(
       viewerSharesLastSeen = viewerSharesLastSeen,
       installedStickerPackIds = installedStickerPackIds,
       customStickerPacks = customStickerPacks,
+      favoriteCustomStickers = favoriteCustomStickers,
+      onToggleFavoriteCustomSticker = viewModel::toggleFavoriteCustomSticker,
       onCustomStickerSelected = viewModel::sendCustomSticker,
+      onSaveLottieToPack = viewModel::saveQuickLottieToMyPack,
       onOpenStickerManager = onOpenStickerManager,
       defaultWallpaperTheme = settings.defaultWallpaperTheme,
       defaultWallpaperPattern = settings.defaultWallpaperPattern,
       defaultBubbleAccent = settings.defaultBubbleAccent,
       quickReactionEmoji = settings.quickReactionEmoji,
-      animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+      animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
       autoPlayGifs = settings.autoPlayGifs,
       hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
       showTimestampsSeconds = settings.showTimestampsSeconds,
@@ -2412,6 +2712,9 @@ private fun NovaChatsWorkspace(
       activeGroupCall = activeGroupCallsByChatId[room.id],
       onStartOrJoinGroupCall = { viewModel.startOrJoinGroupCall(room) },
       onOpenActiveGroupCall = onExpandActiveCall,
+      onInviteToGroupCall = activeGroupCallsByChatId[room.id]?.let { liveCall ->
+        { onInviteToGroupCall(liveCall) }
+      },
       secretScreenProtectionEnabled = settings.secretChatScreenProtection,
       onBurnSecretMessages = { viewModel.burnSecretMessagesInChat(room) },
       recentGifIds = recentGifIds,
@@ -2424,10 +2727,25 @@ private fun NovaChatsWorkspace(
       onJoinChatGame = viewModel::joinChatGame,
       onPlayTicTacToeCell = viewModel::playTicTacToeCell,
       onPlayConnect4Column = viewModel::playConnect4Column,
+      onPlayNimMove = viewModel::playNimMove,
       onPlayRpsChoice = viewModel::playRpsChoice,
       onRollDiceDuel = viewModel::rollDiceDuel,
       onRematchChatGame = viewModel::rematchChatGame,
       onShareSoloGameScore = viewModel::shareSoloGameScoreInChat,
+      isNetworkAvailable = isNetworkAvailable,
+      onRefreshNetworkStatus = viewModel::refreshNetworkStatus,
+      translationLanguage = settings.translationLanguage,
+      voiceTranscriptionLanguage = settings.voiceTranscriptionLanguage,
+      autoTranslateIncomingMessages = settings.autoTranslateIncomingMessages,
+      translatedMessages = translatedMessages,
+      translatingMessageIds = translatingMessageIds,
+      voiceTranscriptEntries = voiceTranscriptEntries,
+      onTranslateMessage = viewModel::translateIncomingMessage,
+      onToggleMessageTranslation = viewModel::toggleMessageTranslationExpanded,
+      onSetTranslationLanguage = viewModel::setTranslationLanguage,
+      onSetVoiceTranscriptionLanguage = viewModel::setVoiceTranscriptionLanguage,
+      onTranscribeVoiceWithLanguage = viewModel::transcribeVoiceMessageWithLanguage,
+      onSetAutoTranslateIncomingMessages = viewModel::setAutoTranslateIncomingMessages,
       modifier = roomMod,
     )
   }
@@ -2451,6 +2769,7 @@ private fun NovaChatsWorkspace(
       blockedUserIds = blockedUserIds,
       activeStatuses = activeStatuses,
       isNetworkAvailable = isNetworkAvailable,
+      onRefreshNetworkStatus = viewModel::refreshNetworkStatus,
       onSearchQueryChange = viewModel::setSearchQuery,
       onSelectChat = { room ->
         onOpenWithBiometricGate(room) { viewModel.selectChat(room) }
@@ -2474,11 +2793,12 @@ private fun NovaChatsWorkspace(
       onDeleteChat = { room -> viewModel.deleteChatRoom(room) },
       onLeaveChat = { room -> viewModel.leaveGroup(room) },
       onToggleArchiveChat = { room -> viewModel.toggleChatArchive(room.id) },
+      onToggleMuteChat = { room -> viewModel.toggleChatMute(room.id) },
       pinnedChatIds = pinnedChatIds,
       directContactUids = directContactUids,
       viewerSharesLastSeen = viewerSharesLastSeen,
       onTogglePinChat = { room -> viewModel.toggleChatPin(room.id) },
-      animatedAvatarsEnabled = settings.animatedAvatarsEnabled,
+      animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
       chatFolders = chatFolders,
       selectedFolderId = selectedFolderId,
       onSelectFolder = viewModel::selectFolder,
@@ -2496,7 +2816,9 @@ private fun NovaChatsWorkspace(
       peerNotes = peerNotes,
       onOpenStoryGroup = onOpenStoryGroup,
       onOpenMusicPlayer = onSwitchToPlayer,
+      isMusicPlaying = musicPlayerState.isPlaying,
       isDndActive = isDndActive,
+      showStoriesStrip = settings.showStoriesStrip,
       onOpenNotificationCalibration = onOpenNotificationCalibration,
       searchFilterCategory = searchFilterCategory,
       onSelectSearchFilter = viewModel::setSearchFilterCategory,
@@ -2512,41 +2834,102 @@ private fun NovaChatsWorkspace(
   }
 
   if (useSplitPane) {
-    Row(modifier = modifier.fillMaxSize()) {
-      renderChatsList(Modifier.weight(0.38f).fillMaxHeight())
-      VerticalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-      Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) {
-        if (selectedChat != null) {
-          renderRoom(selectedChat, false, Modifier.fillMaxSize())
-        } else {
-          Column(
-            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.ChatBubbleOutline,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(44.dp),
-            )
-            Text(
-              text = "Выберите чат",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = "Откройте личную переписку или создайте новый диалог",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val density = LocalDensity.current
+    val desktopCopy = rememberNovaDesktopCopy()
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+      val canShowInspector = maxWidth >= 820.dp
+      val resolvedListWidthDp = desktopListPaneWidthDp.coerceIn(
+        minimumValue = 256f,
+        maximumValue = (maxWidth.value * 0.44f).coerceAtLeast(280f).coerceAtMost(440f),
+      )
+      val inspectorWidth = if (maxWidth >= 1180.dp) 316.dp else 284.dp
+
+      Row(modifier = Modifier.fillMaxSize()) {
+        renderChatsList(
+          Modifier
+            .width(resolvedListWidthDp.dp)
+            .fillMaxHeight(),
+        )
+        DesktopVerticalResizeHandle(
+          onDragDeltaPx = { deltaPx ->
+            val deltaDp = with(density) { deltaPx.toDp().value }
+            onResizeDesktopListPane(desktopListPaneWidthDp + deltaDp)
+          },
+        )
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+          if (selectedChat != null) {
+            renderRoom(selectedChat, false, Modifier.fillMaxSize())
+            if (canShowInspector && !isDesktopInspectorVisible) {
+              Surface(
+                shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                  .align(Alignment.CenterEnd)
+                  .padding(top = 8.dp),
+              ) {
+                IconButton(
+                  onClick = { onSetDesktopInspectorVisible(true) },
+                  modifier = Modifier.testTag("desktop_inspector_open_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.AccountCircle,
+                    contentDescription = desktopCopy.inspectorShow,
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+          } else {
+            DesktopChatWelcomePane(
+              onOpenSavedNotes = { viewModel.openSavedNotesChat() },
+              onOpenQrSheet = { onOpenQrSheet(false) },
+              onOpenShortcuts = onOpenDesktopShortcuts,
+              onFocusSearch = {
+                viewModel.setSearchQuery(searchQuery)
+              },
+              modifier = Modifier.fillMaxSize(),
             )
           }
+        }
+        if (selectedChat != null && canShowInspector && isDesktopInspectorVisible) {
+          val peerUid = if (selectedChat.parsedType == ChatType.DIRECT) {
+            selectedChat.memberUids.firstOrNull { it != currentUserId }
+          } else {
+            null
+          }
+          val peerProfile = peerUid?.let { directoryMap[it] }
+          val roomPrefs = chatPrefs[selectedChat.id]
+          VerticalDivider(
+            thickness = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+          )
+          DesktopChatInspectorPane(
+            room = selectedChat,
+            peerProfile = peerProfile,
+            messages = currentMessagesList.map { it.raw },
+            isMuted = roomPrefs?.muted == true,
+            isPinned = selectedChat.id in pinnedChatIds,
+            isArchived = roomPrefs?.archived == true,
+            animatedAvatarsEnabled = settings.animatedAvatarsEnabled && settings.uiAnimationsEnabled,
+            onStartCall = { peer, isVideo -> viewModel.startCallWith(peer, isVideo) },
+            onToggleMute = { viewModel.toggleChatMute(selectedChat.id) },
+            onTogglePin = { viewModel.toggleChatPin(selectedChat.id) },
+            onToggleArchive = { viewModel.toggleChatArchive(selectedChat.id) },
+            onInspectPeer = peerProfile?.let { peer -> ({ onInspectUser(peer) }) },
+            onClose = { onSetDesktopInspectorVisible(false) },
+            modifier = Modifier.width(inspectorWidth),
+          )
         }
       }
     }
   } else {
+    val lastOpenRoom = remember { mutableStateOf<ChatRoom?>(null) }
+    if (selectedChat != null) {
+      lastOpenRoom.value = selectedChat
+    }
     AnimatedContent(
-      targetState = selectedChat,
+      targetState = selectedChat?.id,
       transitionSpec = {
         val enteringRoom = targetState != null
         if (enteringRoom) {
@@ -2557,9 +2940,16 @@ private fun NovaChatsWorkspace(
       },
       label = "compact_chat_room_transition",
       modifier = modifier.fillMaxSize(),
-    ) { room ->
-      if (room != null) {
-        renderRoom(room, true, Modifier.fillMaxSize())
+    ) { roomId ->
+      if (roomId != null) {
+        val activeRoom = selectedChat?.takeIf { it.id == roomId }
+          ?: chatsList.firstOrNull { it.id == roomId }
+          ?: lastOpenRoom.value?.takeIf { it.id == roomId }
+        if (activeRoom != null) {
+          renderRoom(activeRoom, true, Modifier.fillMaxSize())
+        } else {
+          renderChatsList(Modifier.fillMaxSize())
+        }
       } else {
         renderChatsList(Modifier.fillMaxSize())
       }

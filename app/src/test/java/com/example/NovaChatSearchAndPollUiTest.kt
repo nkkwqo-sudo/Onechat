@@ -408,7 +408,7 @@ class NovaChatSearchAndPollUiTest {
         ChatRoomScreen(
           chatRoom = ChatRoom(
             id = "room_media",
-            chatType = ChatType.DIRECT.name,
+            chatType = ChatType.GROUP.name,
             title = "Медиа чат",
             memberUids = listOf("u_me", "u_peer"),
           ),
@@ -719,6 +719,8 @@ class NovaChatSearchAndPollUiTest {
     }
 
     composeRule.waitForIdle()
+    composeRule.onNodeWithTag("chats_overflow_menu_button").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("join_by_link_button").assertIsDisplayed().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("join_by_link_dialog").assertIsDisplayed()
@@ -820,6 +822,8 @@ class NovaChatSearchAndPollUiTest {
     assertTrue(composeRule.onAllNodesWithTag("chat_video_call_button").fetchSemanticsNodes().isEmpty())
 
     // Media picker Emoji tab inserts emoji into input
+    composeRule.onNodeWithTag("composer_hub_button").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("open_sticker_picker_button").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("picker_tab_emoji").assertIsDisplayed().performClick()
@@ -965,7 +969,7 @@ class NovaChatSearchAndPollUiTest {
     composeRule.onNodeWithTag("edit_profile_name_input").performTextReplacement("Артём Нова")
     composeRule.onNodeWithTag("edit_profile_custom_status_input").performTextReplacement("Работаю")
     composeRule.onNodeWithTag("edit_profile_bio_input").performTextReplacement("Команда Nova+")
-    composeRule.onNodeWithTag("edit_profile_save_button").performScrollTo().performClick()
+    composeRule.onNodeWithTag("edit_profile_save_button").performClick()
     composeRule.waitForIdle()
     assertEquals("Артём Нова", savedName)
     assertEquals("Команда Nova+", savedBio)
@@ -974,6 +978,10 @@ class NovaChatSearchAndPollUiTest {
     showGames = true
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("mini_games_screen").assertIsDisplayed()
+
+    // Launch 2048 from the new Games Menu lobby
+    composeRule.onNodeWithTag("mini_game_lobby_card_G2048").performScrollTo().performClick()
+    composeRule.waitForIdle()
 
     // 1. 2048 Nova move & reset animations
     composeRule.onNodeWithTag("game_2048_left").performScrollTo().performClick()
@@ -1878,6 +1886,7 @@ class NovaChatSearchAndPollUiTest {
     assertTrue(endedCall)
 
     // 2. Delete folder cleanly via visible ManageFoldersDialog & direct button
+    composeRule.onNodeWithTag("chat_folders_row").performScrollToNode(hasTestTag("manage_folders_button"))
     composeRule.onNodeWithTag("manage_folders_button").assertIsDisplayed().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("manage_folders_dialog").assertIsDisplayed()

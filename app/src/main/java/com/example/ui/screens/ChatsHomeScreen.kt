@@ -97,6 +97,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -135,11 +136,20 @@ import com.example.data.model.UiState
 import com.example.data.model.UserStatus
 import com.example.data.model.UserStatusStory
 import com.example.ui.components.ArchivedFolderRow
+import com.example.ui.components.ChatCatchUpFilter
 import com.example.ui.components.ChatListItemCard
+import com.example.ui.components.ChatsCatchUpBanner
 import com.example.ui.components.ChatsHomeSearchBar
+import com.example.ui.components.NetworkStatusHeaderBadge
+import com.example.ui.components.LocalNovaLiquidGlassEnabled
+import com.example.ui.components.novaGlassAmbientBackground
+import com.example.ui.components.novaLiquidGlassSheen
+import com.example.data.model.LocalNovaStrings
 import com.example.ui.components.GlobalSearchResultsView
 import com.example.ui.components.NovaAvatar
 import com.example.ui.components.SwipeableChatListItem
+import com.example.ui.components.computeChatCatchUpStats
+import com.example.ui.components.isChatWaitingForReply
 import com.example.ui.theme.NovaCyan
 import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.discordPressScale
@@ -168,6 +178,7 @@ fun ChatsHomeScreen(
   blockedUserIds: Set<String> = emptySet(),
   activeStatuses: List<UserStatusStory> = emptyList(),
   isNetworkAvailable: Boolean = true,
+  onRefreshNetworkStatus: () -> Unit = {},
   onSearchQueryChange: (String) -> Unit,
   onSelectChat: (ChatRoom) -> Unit,
   onOpenMessageResult: (ChatRoom, String) -> Unit,
@@ -185,6 +196,7 @@ fun ChatsHomeScreen(
   onDeleteChat: (ChatRoom) -> Unit = {},
   onLeaveChat: (ChatRoom) -> Unit = {},
   onToggleArchiveChat: (ChatRoom) -> Unit = {},
+  onToggleMuteChat: (ChatRoom) -> Unit = {},
   pinnedChatIds: List<String> = emptyList(),
   directContactUids: Set<String> = emptySet(),
   viewerSharesLastSeen: Boolean = true,
@@ -207,6 +219,7 @@ fun ChatsHomeScreen(
   peerNotes: Map<String, String> = emptyMap(),
   onOpenStoryGroup: (List<UserStatusStory>, UserStatusStory) -> Unit = { _, selected -> onOpenStatusStory(selected) },
   onOpenMusicPlayer: (() -> Unit)? = null,
+  isMusicPlaying: Boolean = false,
   isDndActive: Boolean = false,
   onOpenNotificationCalibration: (() -> Unit)? = null,
   searchFilterCategory: SearchFilterCategory = SearchFilterCategory.ALL,
@@ -218,8 +231,10 @@ fun ChatsHomeScreen(
   onRecordSearchQuery: (String) -> Unit = {},
   onRefreshChats: () -> Unit = {},
   minimalMode: Boolean = false,
+  showStoriesStrip: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
+  val uiStrings = LocalNovaStrings.current
   val listHaptic = LocalHapticFeedback.current
   val refreshScope = rememberCoroutineScope()
   var isPullRefreshing by remember { mutableStateOf(false) }
@@ -234,6 +249,7 @@ fun ChatsHomeScreen(
   var assignFolderForRoom by remember { mutableStateOf<ChatRoom?>(null) }
   var joinLinkInput by remember { mutableStateOf("") }
   var showPinnedOnly by remember { mutableStateOf(false) }
+  var catchUpFilter by remember { mutableStateOf(ChatCatchUpFilter.ALL) }
   var searchFieldFocused by remember { mutableStateOf(false) }
   val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
@@ -267,83 +283,108 @@ fun ChatsHomeScreen(
   }
   val statusAuthorIds = remember(storyGroups) { storyGroups.map { it.authorUid }.toSet() }
   val isSearching = searchQuery.isNotBlank() || searchFilterCategory != SearchFilterCategory.ALL
+  val liquidGlassEnabled = LocalNovaLiquidGlassEnabled.current
 
   Scaffold(
-    modifier = modifier,
-    containerColor = MaterialTheme.colorScheme.surface,
+    modifier = modifier.then(
+      if (liquidGlassEnabled) {
+        Modifier.novaGlassAmbientBackground(
+          primaryGlowAlpha = 0.18f,
+          secondaryGlowAlpha = 0.14f,
+          tertiaryGlowAlpha = 0.11f,
+        )
+      } else {
+        Modifier
+      },
+    ),
+    containerColor = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
     topBar = {
+      val isDarkHome = com.example.ui.components.isNovaDarkSurface()
       TopAppBar(
+        modifier = if (liquidGlassEnabled) {
+          Modifier.novaLiquidGlassSheen(accentColor = MaterialTheme.colorScheme.primary, intensity = 0.45f)
+        } else {
+          Modifier
+        },
         colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = MaterialTheme.colorScheme.surface,
+          containerColor = if (liquidGlassEnabled) {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkHome) 0.26f else 0.46f)
+          } else {
+            MaterialTheme.colorScheme.surface
+          },
         ),
         title = {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { onOpenProfile() },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
           ) {
-            NovaAvatar(
-              displayName = myProfile?.displayName ?: "Notechat",
-              avatarUrl = myProfile?.avatarUrl.orEmpty(),
-              avatarPreset = myProfile?.avatarPreset ?: "nova_cyan",
-              avatarAnimation = if (animatedAvatarsEnabled) {
-                myProfile?.parsedAvatarAnimation ?: com.example.data.model.AvatarAnimationStyle.NONE
-              } else {
-                com.example.data.model.AvatarAnimationStyle.NONE
-              },
-              status = myProfile?.parsedStatus ?: UserStatus.ONLINE,
-              isOnline = isNetworkAvailable && (myProfile?.isActivelyOnline() ?: true),
-              hasActiveStatusRing = currentUserId in statusAuthorIds,
-              animatePulse = animatedAvatarsEnabled,
-              size = 36.dp,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text(
-                text = "Notechat",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-              )
-              val presenceText = if (!isNetworkAvailable) {
-                "Соединение..."
-              } else {
-                myProfile?.customStatus?.takeIf { it.isNotBlank() }
-                  ?: myProfile?.presenceLabelRu()
-                  ?: "В сети"
-              }
-              Text(
-                text = presenceText,
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                  !isNetworkAvailable -> MaterialTheme.colorScheme.error
-                  myProfile?.isActivelyOnline() == true -> MaterialTheme.colorScheme.primary
-                  else -> MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .weight(1f, fill = false)
+                .clickable { onOpenProfile() },
+            ) {
+              NovaAvatar(
+                displayName = myProfile?.displayName ?: "Notechat",
+                avatarUrl = myProfile?.avatarUrl.orEmpty(),
+                avatarPreset = myProfile?.avatarPreset ?: "nova_cyan",
+                avatarAnimation = if (animatedAvatarsEnabled) {
+                  myProfile?.parsedAvatarAnimation ?: com.example.data.model.AvatarAnimationStyle.NONE
+                } else {
+                  com.example.data.model.AvatarAnimationStyle.NONE
                 },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                status = myProfile?.parsedStatus ?: UserStatus.ONLINE,
+                isOnline = isNetworkAvailable && (myProfile?.isActivelyOnline() ?: true),
+                hasActiveStatusRing = currentUserId in statusAuthorIds,
+                animatePulse = animatedAvatarsEnabled,
+                size = 36.dp,
               )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column {
+                Text(
+                  text = "Notechat",
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                val presenceText = if (!isNetworkAvailable) {
+                  uiStrings.offlineWaitingLabel
+                } else {
+                  myProfile?.customStatus?.takeIf { it.isNotBlank() }
+                    ?: myProfile?.presenceLabelRu()?.takeIf { uiStrings.onlineLabel == "В сети" }
+                    ?: uiStrings.onlineLabel
+                }
+                Text(
+                  text = presenceText,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = when {
+                    !isNetworkAvailable -> MaterialTheme.colorScheme.error
+                    myProfile?.isActivelyOnline() == true -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
+            NetworkStatusHeaderBadge(
+              isOnline = isNetworkAvailable,
+              compact = false,
+              onClick = onRefreshNetworkStatus,
+              badgeTestTag = "header_network_status_indicator",
+            )
           }
         },
         actions = {
-          if (!minimalMode) {
-            IconButton(
-              onClick = { onOpenQrContactSheet(true) },
-              modifier = Modifier.testTag("open_qr_scanner_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.QrCodeScanner,
-                contentDescription = "QR-контакт и сканер",
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          }
           IconButton(
             onClick = { showWriteDirectSheet = true },
             modifier = Modifier.testTag("write_message_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.Edit,
-              contentDescription = "Написать сообщение",
+              contentDescription = uiStrings.writeMessageDesc,
               tint = MaterialTheme.colorScheme.onSurface,
             )
           }
@@ -354,7 +395,7 @@ fun ChatsHomeScreen(
             ) {
               Icon(
                 imageVector = Icons.Filled.MoreVert,
-                contentDescription = "Меню чатов",
+                contentDescription = uiStrings.chatsMenuDesc,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
@@ -363,7 +404,7 @@ fun ChatsHomeScreen(
               onDismissRequest = { showOverflowMenu = false },
             ) {
               DropdownMenuItem(
-                text = { Text("Новая папка чатов") },
+                text = { Text(uiStrings.createFolderMenu) },
                 leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
                 onClick = {
                   showOverflowMenu = false
@@ -372,7 +413,7 @@ fun ChatsHomeScreen(
                 modifier = Modifier.testTag("menu_create_folder_button"),
               )
               DropdownMenuItem(
-                text = { Text("Избранное (Заметки)") },
+                text = { Text(uiStrings.savedNotesMenu) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, contentDescription = null) },
                 onClick = {
                   showOverflowMenu = false
@@ -381,7 +422,7 @@ fun ChatsHomeScreen(
                 modifier = Modifier.testTag("menu_open_saved_notes_button"),
               )
               DropdownMenuItem(
-                text = { Text("Архив чатов (${archivedRooms.size})") },
+                text = { Text("${uiStrings.archiveMenu} (${archivedRooms.size})") },
                 leadingIcon = { Icon(Icons.Filled.Archive, contentDescription = null) },
                 onClick = {
                   showOverflowMenu = false
@@ -390,7 +431,7 @@ fun ChatsHomeScreen(
                 modifier = Modifier.testTag("menu_open_archive_button"),
               )
               DropdownMenuItem(
-                text = { Text("Войти по ссылке / @username") },
+                text = { Text(uiStrings.joinByLinkMenu) },
                 leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
                 onClick = {
                   showOverflowMenu = false
@@ -399,7 +440,7 @@ fun ChatsHomeScreen(
                 modifier = Modifier.testTag("join_by_link_button"),
               )
               DropdownMenuItem(
-                text = { Text("QR-код контакта / Сканер") },
+                text = { Text(uiStrings.qrCodeMenu) },
                 leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
                 onClick = {
                   showOverflowMenu = false
@@ -409,7 +450,7 @@ fun ChatsHomeScreen(
               )
               if (!minimalMode) {
                 DropdownMenuItem(
-                  text = { Text(if (effectiveAppMode == AppMode.EMPLOYEE_CONSOLE) "Обычный режим" else "Консоль сотрудника") },
+                  text = { Text(if (effectiveAppMode == AppMode.EMPLOYEE_CONSOLE) "Обычный режим" else uiStrings.tabConsole) },
                   leadingIcon = {
                     Icon(
                       imageVector = if (isPasswordVerified) Icons.Filled.LockOpen else Icons.Filled.Lock,
@@ -428,7 +469,7 @@ fun ChatsHomeScreen(
               }
               if (onOpenMusicPlayer != null) {
                 DropdownMenuItem(
-                  text = { Text("Музыкальный плеер") },
+                  text = { Text(uiStrings.musicPlayerMenu) },
                   leadingIcon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
                   onClick = {
                     showOverflowMenu = false
@@ -439,7 +480,7 @@ fun ChatsHomeScreen(
               }
               if (onOpenNotificationCalibration != null) {
                 DropdownMenuItem(
-                  text = { Text(if (isDndActive) "Уведомления (Тихий режим)" else "Калибровка уведомлений") },
+                  text = { Text(if (isDndActive) "${uiStrings.notifCalibMenu} (DND)" else uiStrings.notifCalibMenu) },
                   leadingIcon = {
                     Icon(
                       imageVector = if (isDndActive) Icons.Filled.NotificationsPaused else Icons.Filled.NotificationsActive,
@@ -470,7 +511,7 @@ fun ChatsHomeScreen(
           .discordPressScale(fabInteraction, pressedScale = 0.94f)
           .testTag("create_chat_fab"),
       ) {
-        Icon(Icons.Filled.Add, contentDescription = "Создать группу или канал")
+        Icon(Icons.Filled.Add, contentDescription = uiStrings.createChatFabDesc)
       }
     },
   ) { innerPadding ->
@@ -493,6 +534,9 @@ fun ChatsHomeScreen(
         onRemoveRecentSearch = onRemoveRecentSearch,
         onClearRecentSearches = onClearRecentSearches,
         onOpenMusicPlayer = onOpenMusicPlayer,
+        activeMatchesCount = globalSearchResults.matchingChats.size +
+          globalSearchResults.matchingContacts.size +
+          globalSearchResults.matchingMessages.size,
       )
 
       // Spacious 24h Contact Stories strip + floating rounded pill folder tabs
@@ -502,7 +546,7 @@ fun ChatsHomeScreen(
         exit = NovaMotion.chipBarExit(),
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (!minimalMode || storyGroups.isNotEmpty()) {
+          if (showStoriesStrip && (!minimalMode || storyGroups.isNotEmpty())) {
             LazyRow(
               contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
               horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -555,7 +599,7 @@ fun ChatsHomeScreen(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                  text = "Моя история",
+                  text = uiStrings.storyAddLabel,
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.primary,
                   fontWeight = FontWeight.SemiBold,
@@ -568,7 +612,7 @@ fun ChatsHomeScreen(
             items(storyGroups, key = { "story_group_${it.authorUid}" }) { group ->
               val author = peerMap[group.authorUid] ?: if (group.isMine) myProfile else null
               val storyLabel = if (group.isMine) {
-                "Мой статус"
+                uiStrings.myStoryLabel
               } else {
                 author?.displayName?.ifBlank { group.authorName } ?: group.authorName
               }
@@ -673,9 +717,21 @@ fun ChatsHomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.testTag("chat_folders_row"),
           ) {
             items(ChatFilterTab.entries) { tab ->
               val isSelected = activeFolder == null && selectedTab == tab
+              val tabCount = remember(chatsState, chatPrefs, tab) {
+                val list = (chatsState as? UiState.Success)?.data.orEmpty()
+                list.count { room ->
+                  chatPrefs[room.id]?.archived != true && when (tab) {
+                    ChatFilterTab.ALL -> room.parsedType != ChatType.AI
+                    ChatFilterTab.DIRECT -> room.parsedType == ChatType.DIRECT
+                    ChatFilterTab.GROUP -> room.parsedType == ChatType.GROUP
+                    ChatFilterTab.CHANNEL -> room.parsedType == ChatType.CHANNEL
+                  }
+                }
+              }
               val tabInteraction = remember(tab) { MutableInteractionSource() }
               val pillBg by animateColorAsState(
                 targetValue = if (isSelected) {
@@ -710,21 +766,43 @@ fun ChatsHomeScreen(
                   )
                   .testTag("filter_tab_${tab.name}"),
               ) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                   Text(
-                    text = tab.labelRu,
+                    text = uiStrings.chatFilterLabel(tab),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     color = textColor,
                   )
+                  if (tabCount > 0) {
+                    Surface(
+                      color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                      else MaterialTheme.colorScheme.surfaceContainerHighest,
+                      shape = CircleShape,
+                    ) {
+                      Text(
+                        text = "$tabCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
                 }
               }
             }
             items(chatFolders, key = { "folder_${it.id}" }) { folder ->
               val isSelected = activeFolder?.id == folder.id
+              val folderCount = remember(chatsState, chatPrefs, folder) {
+                val list = (chatsState as? UiState.Success)?.data.orEmpty()
+                list.count { room ->
+                  chatPrefs[room.id]?.archived != true && room.parsedType != ChatType.AI && folder.matches(room)
+                }
+              }
               val folderBg by animateColorAsState(
                 targetValue = if (isSelected) {
                   MaterialTheme.colorScheme.primaryContainer
@@ -759,8 +837,9 @@ fun ChatsHomeScreen(
                   )
                   .testTag("folder_tab_custom_${folder.id}"),
               ) {
-                Box(
-                  contentAlignment = Alignment.Center,
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
                   modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                   Text(
@@ -771,6 +850,21 @@ fun ChatsHomeScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
+                  if (folderCount > 0) {
+                    Surface(
+                      color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                      else MaterialTheme.colorScheme.surfaceContainerHighest,
+                      shape = CircleShape,
+                    ) {
+                      Text(
+                        text = "$folderCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
                 }
               }
             }
@@ -940,6 +1034,7 @@ fun ChatsHomeScreen(
             peerMap = peerMap,
             chatPrefs = chatPrefs,
             chatDrafts = chatDrafts,
+            directAliases = directAliases,
             blockedUserIds = blockedUserIds,
             selectedChatId = selectedChatId,
             timeFormat = timeFormat,
@@ -993,10 +1088,24 @@ fun ChatsHomeScreen(
               }
             }
             is UiState.Success -> {
-              val filtered = remember(chatsState.data, selectedTab, activeFolder, chatPrefs, showPinnedOnly, pinnedChatIds) {
+              val catchUpStats = remember(chatsState.data, chatPrefs, pinnedChatIds, myProfile?.displayName) {
+                computeChatCatchUpStats(
+                  rooms = chatsState.data,
+                  chatPrefs = chatPrefs,
+                  pinnedChatIds = pinnedChatIds.toSet(),
+                  myDisplayName = myProfile?.displayName.orEmpty(),
+                )
+              }
+              val filtered = remember(chatsState.data, selectedTab, activeFolder, chatPrefs, showPinnedOnly, pinnedChatIds, catchUpFilter, myProfile?.displayName) {
                 chatsState.data.filter { room ->
                   val notArchived = chatPrefs[room.id]?.archived != true
                   val matchesPinned = !showPinnedOnly || room.id in pinnedChatIds
+                  val matchesCatchUp = when (catchUpFilter) {
+                    ChatCatchUpFilter.ALL -> true
+                    ChatCatchUpFilter.WAITING_REPLY -> isChatWaitingForReply(room, myProfile?.displayName.orEmpty())
+                    ChatCatchUpFilter.PINNED -> room.id in pinnedChatIds
+                    ChatCatchUpFilter.MUTED -> chatPrefs[room.id]?.muted == true
+                  }
                   val matchesScope = if (activeFolder != null) {
                     room.parsedType != ChatType.AI && activeFolder.matches(room)
                   } else {
@@ -1007,7 +1116,7 @@ fun ChatsHomeScreen(
                       ChatFilterTab.CHANNEL -> room.parsedType == ChatType.CHANNEL
                     }
                   }
-                  notArchived && matchesPinned && matchesScope
+                  notArchived && matchesPinned && matchesCatchUp && matchesScope
                 }
               }
 
@@ -1125,6 +1234,22 @@ fun ChatsHomeScreen(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 108.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
+                    if (!minimalMode && activeFolder == null && (catchUpStats.waitingReplyCount > 0 || catchUpFilter != ChatCatchUpFilter.ALL)) {
+                      item(key = "chats_catch_up_banner_item", contentType = "CATCH_UP_BANNER") {
+                        ChatsCatchUpBanner(
+                          stats = catchUpStats,
+                          activeFilter = catchUpFilter,
+                          onSelectFilter = { selected ->
+                            catchUpFilter = if (catchUpFilter == selected) ChatCatchUpFilter.ALL else selected
+                          },
+                          modifier = Modifier.animateItem(
+                            fadeInSpec = NovaMotion.messageItemFadeInSpec(),
+                            fadeOutSpec = NovaMotion.messageItemFadeOutSpec(),
+                            placementSpec = NovaMotion.messageItemPlacementSpec(),
+                          ),
+                        )
+                      }
+                    }
                     if (activeFolder != null) {
                       item(key = "active_folder_banner", contentType = "ACTIVE_FOLDER_BANNER") {
                         Surface(
@@ -1225,8 +1350,11 @@ fun ChatsHomeScreen(
                         SwipeableChatListItem(
                           room = room,
                           isPinned = isPinnedRoom,
+                          isMuted = chatPrefs[room.id]?.muted == true,
+                          isArchived = chatPrefs[room.id]?.archived == true,
                           allowSwipeActions = allowSwipeActions,
                           onTogglePin = { onTogglePinChat(room) },
+                          onToggleMute = { onToggleMuteChat(room) },
                           onToggleArchive = { onToggleArchiveChat(room) },
                           modifier = animModifier,
                         ) { itemMod ->
@@ -1255,6 +1383,7 @@ fun ChatsHomeScreen(
                               if (peer != null) onInspectUser(peer) else onSelectChat(room)
                             },
                             onTogglePin = { onTogglePinChat(room) },
+                            onToggleMute = { onToggleMuteChat(room) },
                             onToggleBiometricLock = { locked -> onToggleChatBiometricLock(room, locked) },
                             onAssignToFolder = { assignFolderForRoom = room },
                             onDeleteChat = { onDeleteChat(room) },
@@ -1346,7 +1475,11 @@ fun ChatsHomeScreen(
   }
 
   if (showCreateSheet) {
-    ModalBottomSheet(onDismissRequest = { showCreateSheet = false }) {
+    val createSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = { showCreateSheet = false },
+      sheetState = createSheetState,
+    ) {
       CreateGroupOrChannelSheet(
         currentUserId = currentUserId,
         directoryUsers = directoryUsers.filter { it.userId != currentUserId },
@@ -1512,141 +1645,237 @@ private fun CreateGroupOrChannelSheet(
   var publicRoom by remember { mutableStateOf(true) }
   var selectedPreset by remember { mutableStateOf("nova_indigo") }
   val selectedMemberIds = remember { mutableStateListOf<String>() }
+  var participantFilter by remember { mutableStateOf("") }
   val cleanUsername = remember(usernameInput) { NovaChatLinks.normalizeUsername(usernameInput) }
   val isUsernameValid = remember(cleanUsername) { NovaChatLinks.isValidUsername(cleanUsername, allowEmpty = true) }
+  val filteredUsers = remember(directoryUsers, participantFilter) {
+    val q = participantFilter.trim()
+    if (q.isEmpty()) {
+      directoryUsers
+    } else {
+      directoryUsers.filter { user ->
+        user.displayName.contains(q, ignoreCase = true) ||
+          user.username.contains(q, ignoreCase = true) ||
+          user.novaId.contains(q, ignoreCase = true)
+      }
+    }
+  }
 
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 20.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+      .imePadding()
+      .navigationBarsPadding(),
   ) {
-    Text("Создать группу или канал", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      SegmentedButton(
-        selected = selectedType == ChatType.GROUP,
-        onClick = { selectedType = ChatType.GROUP },
-        shape = SegmentedButtonDefaults.itemShape(0, 2),
-        modifier = Modifier.testTag("create_type_group"),
-      ) { Text("Группа") }
-      SegmentedButton(
-        selected = selectedType == ChatType.CHANNEL,
-        onClick = { selectedType = ChatType.CHANNEL },
-        shape = SegmentedButtonDefaults.itemShape(1, 2),
-        modifier = Modifier.testTag("create_type_channel"),
-      ) { Text("Канал") }
-    }
-
-    OutlinedTextField(
-      value = title,
-      onValueChange = { title = it.take(80) },
-      label = { Text(if (selectedType == ChatType.CHANNEL) "Название канала" else "Название группы") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("create_room_title_input"),
-    )
-
-    OutlinedTextField(
-      value = usernameInput,
-      onValueChange = { usernameInput = it.take(48) },
-      label = { Text("Юзернейм / ссылка (необязательно)") },
-      placeholder = { Text(if (selectedType == ChatType.CHANNEL) "my_channel" else "my_group") },
-      prefix = { Text("notechat.me/") },
-      singleLine = true,
-      isError = cleanUsername.isNotEmpty() && !isUsernameValid,
-      supportingText = {
-        val text = when {
-          cleanUsername.isNotEmpty() && !isUsernameValid ->
-            "3–32 символа: строчные буквы a-z, цифры и _"
-          cleanUsername.isNotEmpty() ->
-            "Ссылка: https://notechat.me/$cleanUsername • инвайт notechat.me/+... создастся автоматически"
-          else ->
-            "Приватная инвайт-ссылка https://notechat.me/+... будет создана автоматически"
-        }
-        Text(text, style = MaterialTheme.typography.labelSmall)
-      },
-      modifier = Modifier.fillMaxWidth().testTag("create_room_username_input"),
-    )
-
-    OutlinedTextField(
-      value = description,
-      onValueChange = { description = it.take(240) },
-      label = { Text("Описание") },
-      maxLines = 2,
-      modifier = Modifier.fillMaxWidth().testTag("create_room_desc_input"),
-    )
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+    LazyColumn(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .fillMaxWidth()
+        .testTag("create_room_scroll_list"),
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      item(key = "create_room_header") {
         Text(
-          text = if (publicRoom) "Публичный доступ" else "Приватный доступ (по инвайту)",
-          style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-          text = if (publicRoom) {
-            "Комната видна по @username и поиску в Notechat"
-          } else {
-            "Вход только по приватной ссылке notechat.me/+... или @username"
-          },
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          "Создать группу или канал",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
         )
       }
-      Switch(
-        checked = publicRoom,
-        onCheckedChange = { publicRoom = it },
-        modifier = Modifier.testTag("create_room_public_switch"),
-      )
-    }
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      items(AVATAR_PRESETS.take(6)) { preset ->
-        Box(
-          modifier = Modifier
-            .clip(CircleShape)
-            .clickable { selectedPreset = preset.id }
-            .padding(2.dp),
-          contentAlignment = Alignment.Center,
+      item(key = "create_room_type") {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          SegmentedButton(
+            selected = selectedType == ChatType.GROUP,
+            onClick = { selectedType = ChatType.GROUP },
+            shape = SegmentedButtonDefaults.itemShape(0, 2),
+            modifier = Modifier.testTag("create_type_group"),
+          ) { Text("Группа") }
+          SegmentedButton(
+            selected = selectedType == ChatType.CHANNEL,
+            onClick = { selectedType = ChatType.CHANNEL },
+            shape = SegmentedButtonDefaults.itemShape(1, 2),
+            modifier = Modifier.testTag("create_type_channel"),
+          ) { Text("Канал") }
+        }
+      }
+
+      item(key = "create_room_title") {
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it.take(80) },
+          label = { Text(if (selectedType == ChatType.CHANNEL) "Название канала" else "Название группы") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("create_room_title_input"),
+        )
+      }
+
+      item(key = "create_room_username") {
+        OutlinedTextField(
+          value = usernameInput,
+          onValueChange = { usernameInput = it.take(48) },
+          label = { Text("Юзернейм / ссылка (необязательно)") },
+          placeholder = { Text(if (selectedType == ChatType.CHANNEL) "my_channel" else "my_group") },
+          prefix = { Text("notechat.me/") },
+          singleLine = true,
+          isError = cleanUsername.isNotEmpty() && !isUsernameValid,
+          supportingText = {
+            val text = when {
+              cleanUsername.isNotEmpty() && !isUsernameValid ->
+                "3–32 символа: строчные буквы a-z, цифры и _"
+              cleanUsername.isNotEmpty() ->
+                "Ссылка: https://notechat.me/$cleanUsername • инвайт создастся автоматически"
+              else ->
+                "Приватная инвайт-ссылка notechat.me/+... создастся автоматически"
+            }
+            Text(text, style = MaterialTheme.typography.labelSmall)
+          },
+          modifier = Modifier.fillMaxWidth().testTag("create_room_username_input"),
+        )
+      }
+
+      item(key = "create_room_desc") {
+        OutlinedTextField(
+          value = description,
+          onValueChange = { description = it.take(240) },
+          label = { Text("Описание") },
+          maxLines = 2,
+          modifier = Modifier.fillMaxWidth().testTag("create_room_desc_input"),
+        )
+      }
+
+      item(key = "create_room_public") {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          NovaAvatar(
-            displayName = title.ifBlank { preset.label },
-            avatarPreset = preset.id,
-            size = 42.dp,
-            showStatusBadge = false,
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (publicRoom) "Публичный доступ" else "Приватный доступ (по инвайту)",
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+              text = if (publicRoom) {
+                "Комната видна по @username и поиску в Notechat"
+              } else {
+                "Вход только по приватной ссылке или @username"
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = publicRoom,
+            onCheckedChange = { publicRoom = it },
+            modifier = Modifier.testTag("create_room_public_switch"),
           )
-          if (selectedPreset == preset.id) {
+        }
+      }
+
+      item(key = "create_room_presets") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          items(AVATAR_PRESETS.take(6)) { preset ->
             Box(
               modifier = Modifier
-                .size(42.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                .clickable { selectedPreset = preset.id }
+                .padding(2.dp),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+              NovaAvatar(
+                displayName = title.ifBlank { preset.label },
+                avatarPreset = preset.id,
+                size = 42.dp,
+                showStatusBadge = false,
+              )
+              if (selectedPreset == preset.id) {
+                Box(
+                  modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                }
+              }
             }
           }
         }
       }
-    }
 
-    if (directoryUsers.isNotEmpty()) {
-      Text("Добавить участников", style = MaterialTheme.typography.labelLarge)
-      LazyColumn(modifier = Modifier.height(100.dp)) {
-        items(directoryUsers, key = { it.userId }) { user ->
+      if (directoryUsers.isNotEmpty()) {
+        item(key = "create_room_members_header") {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Добавить участников",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+              if (selectedMemberIds.isNotEmpty()) {
+                Surface(
+                  color = MaterialTheme.colorScheme.primaryContainer,
+                  shape = RoundedCornerShape(50),
+                ) {
+                  Text(
+                    text = "Выбрано: ${selectedMemberIds.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                  )
+                }
+              }
+            }
+            if (directoryUsers.size > 4) {
+              OutlinedTextField(
+                value = participantFilter,
+                onValueChange = { participantFilter = it },
+                placeholder = { Text("Найти участника...") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (participantFilter.isNotEmpty()) {
+                  {
+                    IconButton(onClick = { participantFilter = "" }) {
+                      Icon(Icons.Filled.Close, contentDescription = "Очистить поиск")
+                    }
+                  }
+                } else {
+                  null
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = Color.Transparent,
+                  unfocusedBorderColor = Color.Transparent,
+                  focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("create_room_member_search"),
+              )
+            }
+          }
+        }
+
+        items(filteredUsers, key = { "create_member_${it.userId}" }) { user ->
           val canInvite = user.canBeAddedToGroupBy(user.userId in directContactUids)
           val checked = canInvite && user.userId in selectedMemberIds
           Row(
             modifier = Modifier
               .fillMaxWidth()
+              .animateItem()
+              .clip(RoundedCornerShape(14.dp))
               .clickable(enabled = canInvite) {
                 if (checked) selectedMemberIds.remove(user.userId) else selectedMemberIds.add(user.userId)
               }
-              .padding(vertical = 4.dp),
+              .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Checkbox(
@@ -1661,43 +1890,68 @@ private fun CreateGroupOrChannelSheet(
               avatarUrl = user.avatarUrl,
               avatarPreset = user.avatarPreset,
               status = user.parsedStatus,
+              isOnline = user.isActivelyOnline(),
+              hideWhenOffline = true,
               animatePulse = false,
-              size = 34.dp,
+              size = 38.dp,
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-              Text(user.displayName, style = MaterialTheme.typography.bodyMedium)
-              if (!canInvite) {
-                Text(
-                  text = "Запрещено настройками приватности",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+              Text(
+                user.displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              val sub = when {
+                !canInvite -> "Запрещено настройками приватности"
+                user.username.isNotBlank() -> "@${user.username}"
+                else -> user.presenceLabelRu()
               }
+              Text(
+                text = sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
         }
       }
     }
 
-    Button(
-      onClick = {
-        onCreate(
-          selectedType,
-          title,
-          description,
-          (listOf(currentUserId) + selectedMemberIds).distinct(),
-          publicRoom,
-          selectedPreset,
-          cleanUsername,
-        )
-      },
-      enabled = title.isNotBlank() && isUsernameValid,
-      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_create_room_button"),
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-      Text(if (selectedType == ChatType.CHANNEL) "Создать канал" else "Создать группу")
+      Button(
+        onClick = {
+          onCreate(
+            selectedType,
+            title,
+            description,
+            (listOf(currentUserId) + selectedMemberIds).distinct(),
+            publicRoom,
+            selectedPreset,
+            cleanUsername,
+          )
+        },
+        enabled = title.isNotBlank() && isUsernameValid,
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(50.dp)
+          .testTag("confirm_create_room_button"),
+      ) {
+        Text(
+          text = if (selectedType == ChatType.CHANNEL) "Создать канал" else "Создать группу",
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
     }
-    Spacer(modifier = Modifier.height(12.dp))
   }
 }
 

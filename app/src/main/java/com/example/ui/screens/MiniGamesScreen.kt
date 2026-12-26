@@ -85,6 +85,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,6 +119,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.filled.Abc
 import androidx.compose.material.icons.filled.TouchApp
+import com.example.data.model.LocalNovaStrings
 import com.example.minigames.MiniGameDescriptor
 import com.example.minigames.MiniGamesFrameworkHost
 import com.example.minigames.NovaHopperGameCard
@@ -131,6 +133,9 @@ import com.example.minigames.SnakeTurnQueue
 import com.example.minigames.TttDifficulty
 import com.example.minigames.TttSolver
 import com.example.minigames.rememberMiniGameManager
+import com.example.ui.components.LocalNovaLiquidGlassEnabled
+import com.example.ui.components.novaGlassAmbientBackground
+import com.example.ui.components.novaLiquidGlassSheen
 import com.example.ui.theme.ElectricIndigo
 import com.example.ui.theme.NovaCyan
 import com.example.ui.theme.NovaMotion
@@ -152,6 +157,8 @@ enum class NovaMiniGame(val titleRu: String, val subtitleRu: String) {
   FLAPPY("Неон-Флаппи", "Аркада с прыжками сквозь врата"),
   WORD5("5 Букв", "Угадайте русское слово из 5 букв"),
   SIMON("Неон-Саймон", "Повторяйте световые последовательности"),
+  LIGHTS_OUT("Выключи свет", "Погасите все 5×5 неоновых огней"),
+  MATH_SPRINT("Мат-Спринт", "Быстрый счёт на время с сериями"),
 }
 
 fun buildNovaMiniGameDescriptors(): List<MiniGameDescriptor> = listOf(
@@ -255,6 +262,26 @@ fun buildNovaMiniGameDescriptors(): List<MiniGameDescriptor> = listOf(
   ) { scope ->
     NovaNeonSimonGameCard(onScoreUpdate = scope::reportScore)
   },
+  MiniGameDescriptor(
+    id = NovaMiniGame.LIGHTS_OUT.name,
+    title = NovaMiniGame.LIGHTS_OUT.titleRu,
+    subtitle = NovaMiniGame.LIGHTS_OUT.subtitleRu,
+    category = "Головоломка",
+    accentColor = NovaCyan,
+    icon = Icons.Filled.GridOn,
+  ) { scope ->
+    com.example.ui.components.NovaLightsOutGameCard(onScoreUpdate = scope::reportScore)
+  },
+  MiniGameDescriptor(
+    id = NovaMiniGame.MATH_SPRINT.name,
+    title = NovaMiniGame.MATH_SPRINT.titleRu,
+    subtitle = NovaMiniGame.MATH_SPRINT.subtitleRu,
+    category = "Аркада",
+    accentColor = Color(0xFFF59E0B),
+    icon = Icons.Filled.Bolt,
+  ) { scope ->
+    com.example.ui.components.NovaMathSprintGameCard(onScoreUpdate = scope::reportScore)
+  },
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -267,16 +294,45 @@ fun MiniGamesScreen(
   val descriptors = remember { buildNovaMiniGameDescriptors() }
   val gameManager = rememberMiniGameManager(
     games = descriptors,
-    initialGameId = NovaMiniGame.G2048.name,
+    initialGameId = null,
     initialBestScores = persistedBestScores,
     onBestScoreChanged = onPersistBestScore,
   )
-  val activeSubtitle = gameManager.activeGame?.subtitle ?: "Выберите мини-игру из каталога"
+  val uiStrings = LocalNovaStrings.current
+  val activeSubtitle = gameManager.activeGame?.subtitle ?: uiStrings.miniGamesSubtitle
+
+  val liquidGlassEnabled = LocalNovaLiquidGlassEnabled.current
 
   Scaffold(
-    modifier = modifier.testTag("mini_games_screen"),
+    modifier = modifier
+      .then(
+        if (liquidGlassEnabled) {
+          Modifier.novaGlassAmbientBackground(
+            primaryGlowAlpha = 0.20f,
+            secondaryGlowAlpha = 0.16f,
+            tertiaryGlowAlpha = 0.13f,
+          )
+        } else {
+          Modifier
+        },
+      )
+      .testTag("mini_games_screen"),
+    containerColor = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.background,
     topBar = {
+      val isDarkGames = com.example.ui.components.isNovaDarkSurface()
       TopAppBar(
+        modifier = if (liquidGlassEnabled) {
+          Modifier.novaLiquidGlassSheen(accentColor = NovaCyan, intensity = 0.45f)
+        } else {
+          Modifier
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+          containerColor = if (liquidGlassEnabled) {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkGames) 0.28f else 0.46f)
+          } else {
+            MaterialTheme.colorScheme.surface
+          },
+        ),
         title = {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -288,7 +344,7 @@ fun MiniGamesScreen(
               tint = NovaCyan,
             )
             Column {
-              Text("Мини-игры Notechat")
+              Text(uiStrings.miniGamesTitle)
               AnimatedContent(
                 targetState = activeSubtitle,
                 transitionSpec = {

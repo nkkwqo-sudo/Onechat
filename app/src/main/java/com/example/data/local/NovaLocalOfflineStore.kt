@@ -140,6 +140,9 @@ object NovaLocalOfflineStore {
     publicKey: String? = null,
     lastSeenVisibility: PrivacyAudience? = null,
     groupInvitePolicy: PrivacyAudience? = null,
+    listeningTrackTitle: String? = null,
+    listeningTrackArtist: String? = null,
+    listeningUpdatedAtMs: Long? = null,
   ): DirectoryProfile {
     val current = getOrCreateProfile(context, uid, "Пользователь Notechat", "ID-LOCAL")
     val nextStatus = status ?: current.parsedStatus
@@ -162,6 +165,9 @@ object NovaLocalOfflineStore {
       publicKey = publicKey ?: current.publicKey,
       lastSeenVisibility = lastSeenVisibility?.name ?: current.lastSeenVisibility,
       groupInvitePolicy = groupInvitePolicy?.name ?: current.groupInvitePolicy,
+      listeningTrackTitle = listeningTrackTitle?.trim()?.take(80) ?: current.listeningTrackTitle,
+      listeningTrackArtist = listeningTrackArtist?.trim()?.take(80) ?: current.listeningTrackArtist,
+      listeningUpdatedAtMs = listeningUpdatedAtMs?.coerceAtLeast(0L) ?: current.listeningUpdatedAtMs,
     )
     writeProfile(profileFile(context, uid), updated)
     bumpProfileTrigger()

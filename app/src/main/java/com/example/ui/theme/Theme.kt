@@ -13,12 +13,18 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.data.model.LocalNovaAppLanguage
+import com.example.data.model.LocalNovaStrings
 import com.example.data.model.MessengerAccentPalette
 import com.example.data.model.NovaAppFont
+import com.example.data.model.NovaAppLanguage
+import com.example.data.model.NovaUiLocalization
 import com.example.data.model.ThemeMode
 
 private val NovaDarkColorScheme = darkColorScheme(
@@ -117,6 +123,7 @@ fun NovaTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
   messengerAccent: MessengerAccentPalette = MessengerAccentPalette.CYBER_CYAN,
   appFont: NovaAppFont = NovaAppFont.DEFAULT,
+  appLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
   dynamicColor: Boolean = false,
   content: @Composable () -> Unit,
 ) {
@@ -152,11 +159,18 @@ fun NovaTheme(
     )
   }
 
-  MaterialTheme(
-    colorScheme = rememberAnimatedColorScheme(targetScheme),
-    typography = rememberNovaTypography(appFont),
-    shapes = NovaShapes,
-    content = content,
-  )
+  val localizedStrings = remember(appLanguage) { NovaUiLocalization.forLanguage(appLanguage) }
+
+  CompositionLocalProvider(
+    LocalNovaAppLanguage provides appLanguage,
+    LocalNovaStrings provides localizedStrings,
+  ) {
+    MaterialTheme(
+      colorScheme = rememberAnimatedColorScheme(targetScheme),
+      typography = rememberNovaTypography(appFont),
+      shapes = NovaShapes,
+      content = content,
+    )
+  }
 }
 

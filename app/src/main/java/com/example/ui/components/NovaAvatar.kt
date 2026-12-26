@@ -67,6 +67,14 @@ import kotlin.math.sin
 internal object NovaAvatarBitmapCache {
   private val cache = object : LruCache<String, ImageBitmap>(56) {}
 
+  fun configureMaxEntries(maxEntries: Int) {
+    synchronized(cache) {
+      cache.resize(maxEntries.coerceIn(12, 72))
+    }
+  }
+
+  fun maxCapacityEntries(): Int = synchronized(cache) { cache.maxSize() }
+
   fun getOrDecode(
     dataUri: String,
     preferRgb565: Boolean = false,
@@ -84,7 +92,7 @@ internal object NovaAvatarBitmapCache {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
-        val target = maxDecodePx.coerceIn(96, 512)
+        val target = maxDecodePx.coerceIn(64, 512)
         if (bounds.outWidth > target || bounds.outHeight > target) {
           val halfW = bounds.outWidth / 2
           val halfH = bounds.outHeight / 2
@@ -137,6 +145,8 @@ fun NovaAvatar(
   showStatusBadge: Boolean = true,
   animatePulse: Boolean = true,
   cornerStyle: AvatarCornerStyle = LocalAvatarCornerStyle.current,
+  badgeBorderColor: Color = MaterialTheme.colorScheme.surface,
+  hideWhenOffline: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val resolvedAvatarShape = when (cornerStyle) {
@@ -377,12 +387,16 @@ fun NovaAvatar(
       }
     }
 
-    if (showStatusBadge && status != null) {
+    val shouldShowBadge = showStatusBadge && status != null && (
+      !hideWhenOffline || (isOnline && status != UserStatus.INVISIBLE) || status == UserStatus.DND
+      )
+    if (shouldShowBadge && status != null) {
       StatusIndicatorDot(
         status = status,
         isOnline = isOnline,
         animatePulse = animatePulse,
-        dotSize = (size * 0.30f).coerceIn(10.dp, 16.dp),
+        borderColor = badgeBorderColor,
+        dotSize = (size * 0.28f).coerceIn(11.dp, 16.dp),
         modifier = Modifier
           .align(Alignment.BottomEnd)
           .offset(x = 1.dp, y = 1.dp),
@@ -396,6 +410,7 @@ fun StatusIndicatorDot(
   status: UserStatus,
   isOnline: Boolean = true,
   animatePulse: Boolean = true,
+  borderColor: Color = MaterialTheme.colorScheme.surface,
   dotSize: Dp = 12.dp,
   modifier: Modifier = Modifier,
 ) {
@@ -417,37 +432,17 @@ fun StatusIndicatorDot(
     1f
   }
 
-  val borderColor = MaterialTheme.colorScheme.surface
+  val ringWidth = if (dotSize <= 11.dp) 1.5.dp else 2.dp
   when {
-    !isOnline && status != UserStatus.INVISIBLE -> {
-      Box(
-        modifier = modifier
-          .size(dotSize)
-          .clip(CircleShape)
-          .background(Color(0xFF94A3B8))
-          .border(2.dp, borderColor, CircleShape),
-      )
-    }
-    status == UserStatus.ONLINE -> {
-      Box(
-        modifier = modifier
-          .size(dotSize)
-          .graphicsLayer {
-            scaleX = pulseScale
-            scaleY = pulseScale
-          }
-          .clip(CircleShape)
-          .background(StatusOnlineColor)
-          .border(2.dp, borderColor, CircleShape),
-      )
-    }
     status == UserStatus.DND -> {
       Box(
         modifier = modifier
           .size(dotSize)
           .clip(CircleShape)
+          .background(borderColor)
+          .padding(ringWidth)
+          .clip(CircleShape)
           .background(StatusDndColor)
-          .border(2.dp, borderColor, CircleShape)
           .padding(1.5.dp),
         contentAlignment = Alignment.Center,
       ) {
@@ -459,13 +454,41 @@ fun StatusIndicatorDot(
         )
       }
     }
+    !isOnline && status != UserStatus.INVISIBLE -> {
+      Box(
+        modifier = modifier
+          .size(dotSize)
+          .clip(CircleShape)
+          .background(borderColor)
+          .padding(ringWidth)
+          .clip(CircleShape)
+          .background(Color(0xFF64748B)),
+      )
+    }
+    status == UserStatus.ONLINE -> {
+      Box(
+        modifier = modifier
+          .size(dotSize)
+          .graphicsLayer {
+            scaleX = pulseScale
+            scaleY = pulseScale
+          }
+          .clip(CircleShape)
+          .background(borderColor)
+          .padding(ringWidth)
+          .clip(CircleShape)
+          .background(StatusOnlineColor),
+      )
+    }
     else -> {
       Box(
         modifier = modifier
           .size(dotSize)
           .clip(CircleShape)
           .background(borderColor)
-          .border(2.dp, StatusInvisibleColor, CircleShape),
+          .padding(ringWidth)
+          .clip(CircleShape)
+          .border(1.75.dp, StatusInvisibleColor, CircleShape),
       )
     }
   }

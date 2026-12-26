@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -53,15 +54,20 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -73,6 +79,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +95,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -113,6 +121,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
@@ -120,6 +129,7 @@ import com.example.data.model.AVATAR_PRESETS
 import com.example.data.model.AvatarAnimationStyle
 import com.example.data.model.DeviceAccountRecord
 import com.example.data.model.DirectoryProfile
+import com.example.data.model.LocalNovaStrings
 import com.example.data.model.NovaChatLinks
 import com.example.data.model.PROFILE_BANNER_PRESETS
 import com.example.data.model.PROFILE_INTEREST_TAGS
@@ -132,15 +142,27 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.security.NovaQrContactCodec
+import com.example.ui.components.LocalNovaLiquidGlassEnabled
 import com.example.ui.components.NovaAvatar
+import com.example.ui.components.ProfileListeningCard
 import com.example.ui.components.StatusIndicatorDot
 import com.example.ui.components.UserQuickActionsSheet
+import com.example.ui.components.isNovaDarkSurface
+import com.example.ui.components.novaGlassAmbientBackground
+import com.example.ui.components.novaLiquidGlassSheen
+import com.example.ui.components.rememberLiquidGlassBorder
 import com.example.ui.theme.NovaCyan
 import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.staggeredReveal
+import com.example.data.local.NovaStatusMoodStore
+import com.example.data.local.StatusMoodExpiryPreset
+import com.example.data.local.StatusMoodExpiryState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -206,8 +228,14 @@ fun ProfileAndIdScreen(
   onUpdateProfileInterests: (List<String>) -> Unit = {},
   chatsCount: Int = 0,
   miniGamesTotalScore: Int = 0,
+  shareListeningStatus: Boolean = true,
+  isMusicPlaying: Boolean = true,
+  showMusicFeature: Boolean = true,
+  onToggleShareListening: (Boolean) -> Unit = {},
+  onOpenMusicPlayer: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val uiStrings = LocalNovaStrings.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember { CredentialManager.create(context) }
@@ -251,6 +279,66 @@ fun ProfileAndIdScreen(
     )
   }
   var customStatusInput by remember(currentUserId, profile?.customStatus) { mutableStateOf(profile?.customStatus.orEmpty()) }
+  val profileExtrasPrefs = remember(context) {
+    context.applicationContext.getSharedPreferences("nova_profile_extras", android.content.Context.MODE_PRIVATE)
+  }
+  var availabilityNote by remember(currentUserId) {
+    mutableStateOf(profileExtrasPrefs.getString("availability_$currentUserId", "").orEmpty())
+  }
+  var copiedProfileLink by remember(currentUserId) { mutableStateOf(false) }
+  fun setAvailabilityNote(note: String) {
+    availabilityNote = note
+    profileExtrasPrefs.edit().putString("availability_$currentUserId", note).apply()
+  }
+  val statusMoodStore = remember(context) { NovaStatusMoodStore(context.applicationContext) }
+  var moodExpiryState by remember(currentUserId) { mutableStateOf(StatusMoodExpiryState()) }
+  var selectedMoodPreset by remember(currentUserId) { mutableStateOf(StatusMoodExpiryPreset.FOUR_HOURS) }
+  var moodClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+  LaunchedEffect(statusMoodStore, currentUserId) {
+    val loaded = withContext(Dispatchers.IO) { statusMoodStore.load(currentUserId) }
+    moodExpiryState = loaded
+    if (loaded.expiresAtMs != null) {
+      selectedMoodPreset = loaded.preset
+    }
+    if (loaded.isExpired(System.currentTimeMillis()) && !profile?.customStatus.isNullOrBlank()) {
+      moodExpiryState = withContext(Dispatchers.IO) { statusMoodStore.clear(currentUserId) }
+      customStatusInput = ""
+      onSaveCustomStatus("")
+    }
+  }
+
+  LaunchedEffect(moodExpiryState.expiresAtMs, currentUserId, profile?.customStatus) {
+    val exp = moodExpiryState.expiresAtMs ?: return@LaunchedEffect
+    while (true) {
+      val now = System.currentTimeMillis()
+      moodClockMs = now
+      if (now >= exp) {
+        moodExpiryState = withContext(Dispatchers.IO) { statusMoodStore.clear(currentUserId) }
+        customStatusInput = ""
+        onSaveCustomStatus("")
+        break
+      }
+      delay(30_000L)
+    }
+  }
+
+  val moodRemainingLabel = remember(moodExpiryState, moodClockMs, profile?.customStatus) {
+    if (profile?.customStatus.isNullOrBlank()) null else moodExpiryState.remainingLabelRu(moodClockMs)
+  }
+
+  fun saveCustomStatusWithExpiry(text: String, preset: StatusMoodExpiryPreset = selectedMoodPreset) {
+    val clean = text.trim()
+    onSaveCustomStatus(clean)
+    scope.launch {
+      moodExpiryState = withContext(Dispatchers.IO) {
+        if (clean.isEmpty()) statusMoodStore.clear(currentUserId)
+        else statusMoodStore.save(currentUserId, preset, System.currentTimeMillis())
+      }
+      moodClockMs = System.currentTimeMillis()
+    }
+  }
+
   var cityInput by remember(currentUserId, profile?.city) { mutableStateOf(profile?.city.orEmpty()) }
   var birthdayInput by remember(currentUserId, profile?.birthday) { mutableStateOf(profile?.birthday.orEmpty()) }
   var profileFormError by remember(currentUserId) { mutableStateOf<String?>(null) }
@@ -347,13 +435,26 @@ fun ProfileAndIdScreen(
 
   val profileListState = rememberLazyListState()
   val showProfileScrollToTop by remember { derivedStateOf { profileListState.firstVisibleItemIndex > 2 } }
+  val liquidGlass = LocalNovaLiquidGlassEnabled.current
+  val isDark = isNovaDarkSurface()
 
   Scaffold(
-    modifier = modifier,
-    containerColor = MaterialTheme.colorScheme.background,
+    modifier = modifier.then(
+      if (liquidGlass) {
+        Modifier.novaGlassAmbientBackground(0.18f, 0.13f, 0.10f)
+      } else {
+        Modifier
+      },
+    ),
+    containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
     topBar = {
       TopAppBar(
-        title = { Text("Профиль Notechat", fontWeight = FontWeight.Bold) },
+        modifier = if (liquidGlass) {
+          Modifier.novaLiquidGlassSheen(intensity = 0.7f)
+        } else {
+          Modifier
+        },
+        title = { Text(uiStrings.profileTitle, fontWeight = FontWeight.Bold) },
         actions = {
           AnimatedVisibility(visible = showProfileScrollToTop) {
             FilledTonalButton(
@@ -365,13 +466,19 @@ fun ProfileAndIdScreen(
                 .height(48.dp)
                 .testTag("profile_scroll_to_top_button"),
             ) {
-              Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Наверх", modifier = Modifier.size(18.dp))
+              Icon(Icons.Filled.KeyboardArrowUp, contentDescription = uiStrings.scrollToTopLabel, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(4.dp))
-              Text("Наверх")
+              Text(uiStrings.scrollToTopLabel)
             }
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = TopAppBarDefaults.topAppBarColors(
+          containerColor = if (liquidGlass) {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.28f else 0.46f)
+          } else {
+            MaterialTheme.colorScheme.surface
+          },
+        ),
       )
     },
   ) { innerPadding ->
@@ -398,12 +505,22 @@ fun ProfileAndIdScreen(
         item(key = "profile_header_card", contentType = "profile_header") {
           Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = if (liquidGlass) rememberLiquidGlassBorder(highlighted = true, width = 0.75.dp) else null,
+            colors = CardDefaults.cardColors(
+              containerColor = if (liquidGlass) {
+                MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.34f else 0.52f)
+              } else {
+                MaterialTheme.colorScheme.surface
+              },
+            ),
             modifier = Modifier
               .animateItem()
               .staggeredReveal(index = 0, revealKey = profile?.userId ?: "me"),
           ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = if (liquidGlass) Modifier.novaLiquidGlassSheen(intensity = 0.48f) else Modifier,
+            ) {
               // Animated Gradient Banner Header
               Box(
                 modifier = Modifier
@@ -481,13 +598,19 @@ fun ProfileAndIdScreen(
                   val cleanUser = profile?.username?.trim().orEmpty()
                   if (cleanUser.isNotBlank()) add("@$cleanUser")
                   val cleanCustom = profile?.customStatus?.trim().orEmpty()
-                  if (cleanCustom.isNotBlank()) add(cleanCustom)
+                  if (cleanCustom.isNotBlank()) {
+                    add(
+                      if (moodRemainingLabel != null) "$cleanCustom · ⏱ $moodRemainingLabel"
+                      else cleanCustom,
+                    )
+                  }
                   val cleanCity = profile?.city?.trim().orEmpty()
                   if (cleanCity.isNotBlank()) add("📍 $cleanCity")
                   val cleanBirthday = profile?.birthday?.trim().orEmpty()
                   if (cleanBirthday.isNotBlank()) add("🎂 $cleanBirthday")
                   val cleanLink = profile?.profileLink?.trim().orEmpty()
                   if (cleanLink.isNotBlank()) add("🔗 $cleanLink")
+                  if (availabilityNote.isNotBlank()) add("💬 $availabilityNote")
                 }
                 if (metaBadges.isNotEmpty()) {
                   FlowRow(
@@ -543,6 +666,17 @@ fun ProfileAndIdScreen(
                       modifier = Modifier.size(14.dp),
                     )
                   }
+                }
+
+                if (showMusicFeature && shareListeningStatus && profile?.hasFreshListeningTrack() == true) {
+                  Spacer(modifier = Modifier.height(10.dp))
+                  ProfileListeningCard(
+                    title = profile.listeningTrackTitle,
+                    artist = profile.listeningTrackArtist,
+                    isSelf = true,
+                    isPlaying = isMusicPlaying,
+                    onClick = onOpenMusicPlayer,
+                  )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -711,6 +845,232 @@ fun ProfileAndIdScreen(
               )
             }
           }
+        }
+
+        // Rich Profile Activity, Availability Mode & Quick Share Hub
+        item(key = "profile_quick_hub", contentType = "profile_card") {
+          val completenessPct = remember(profile) { profile?.profileCompletenessPercent() ?: 25 }
+          val publicProfileUrl = remember(profile?.username, profile?.novaId) {
+            val uname = profile?.username?.trim().orEmpty()
+            if (uname.isNotBlank()) "https://notechat.me/@$uname"
+            else "https://notechat.me/id/${profile?.novaId ?: "user"}"
+          }
+          val availabilityPresets = remember {
+            listOf("Отвечаю сразу", "В фокусе", "Только срочно", "Отвечу вечером")
+          }
+          Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+              .animateItem()
+              .staggeredReveal(index = 2, revealKey = profile?.userId ?: "me")
+              .testTag("profile_quick_hub_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                  ) {
+                    Text(
+                      text = "$chatsCount",
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = NovaCyan,
+                    )
+                    Text(
+                      text = "Чатов",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                  ) {
+                    Text(
+                      text = "$miniGamesTotalScore",
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                      text = "Очки игр",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                  ) {
+                    Text(
+                      text = "$completenessPct%",
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = "Профиль",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              }
+
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable {
+                    clipboardManager.setText(AnnotatedString(publicProfileUrl))
+                    copiedProfileLink = true
+                  }
+                  .testTag("profile_copy_link_button"),
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Link,
+                    contentDescription = null,
+                    tint = NovaCyan,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = if (copiedProfileLink) "Ссылка скопирована" else "Прямая ссылка профиля",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (copiedProfileLink) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text = publicProfileUrl,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  Icon(
+                    imageVector = if (copiedProfileLink) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    contentDescription = "Скопировать ссылку профиля",
+                    tint = NovaCyan,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = "Режим доступности",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  itemsIndexed(availabilityPresets) { idx, preset ->
+                    val selected = availabilityNote == preset
+                    FilterChip(
+                      selected = selected,
+                      onClick = { setAvailabilityNote(if (selected) "" else preset) },
+                      label = { Text(preset, maxLines = 1) },
+                      modifier = Modifier.testTag("profile_availability_chip_$idx"),
+                    )
+                  }
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Column {
+                    Text(
+                      text = "Показывать трек в профиле",
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                      text = if (shareListeningStatus) "Друзья видят вашу музыку" else "Скрыто от других",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Switch(
+                  checked = shareListeningStatus,
+                  onCheckedChange = onToggleShareListening,
+                  modifier = Modifier.testTag("profile_quick_listening_switch"),
+                )
+              }
+            }
+          }
+        }
+
+        // Refined Privacy & Identity Snapshot Card
+        item(key = "profile_privacy_snapshot", contentType = "profile_card") {
+          PrivacySnapshotCard(
+            discoverable = discoverableInput,
+            lastSeenVisibility = lastSeenInput,
+            groupInvitePolicy = groupInviteInput,
+            onApplyOpenPreset = {
+              discoverableInput = true
+              lastSeenInput = PrivacyAudience.EVERYONE
+              groupInviteInput = PrivacyAudience.EVERYONE
+              onEnableEveryonePermissions()
+            },
+            onApplyPrivatePreset = {
+              discoverableInput = false
+              lastSeenInput = PrivacyAudience.NOBODY
+              groupInviteInput = PrivacyAudience.CONTACTS
+              onToggleDiscoverable(false)
+              onSetLastSeenVisibility(PrivacyAudience.NOBODY)
+              onSetGroupInvitePolicy(PrivacyAudience.CONTACTS)
+            },
+            modifier = Modifier
+              .animateItem()
+              .staggeredReveal(index = 2, revealKey = profile?.userId ?: "me"),
+          )
         }
 
         // Avatar Style & Profile Banner Picker Card
@@ -1354,7 +1714,7 @@ fun ProfileAndIdScreen(
           }
         }
 
-        // Custom Status + Quick Mood Chips
+        // Custom Status + Quick Mood Chips + Expiry Timer
         item(key = "profile_custom_status", contentType = "profile_card") {
           Card(
             shape = RoundedCornerShape(22.dp),
@@ -1364,7 +1724,39 @@ fun ProfileAndIdScreen(
               modifier = Modifier.padding(16.dp),
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Text("Текстовый статус и настроение", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text("Текстовый статус и настроение", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (moodRemainingLabel != null) {
+                  Surface(
+                    color = NovaCyan.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("status_mood_remaining_badge"),
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Schedule,
+                        contentDescription = null,
+                        tint = NovaCyan,
+                        modifier = Modifier.size(13.dp),
+                      )
+                      Text(
+                        text = moodRemainingLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaCyan,
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
+                  }
+                }
+              }
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -1376,10 +1768,35 @@ fun ProfileAndIdScreen(
                     selected = customStatusInput.trim() == mood,
                     onClick = {
                       customStatusInput = mood
-                      onSaveCustomStatus(mood)
+                      saveCustomStatusWithExpiry(mood, selectedMoodPreset)
                     },
                     label = { Text(mood) },
                     modifier = Modifier.testTag("status_mood_chip_$idx"),
+                  )
+                }
+              }
+              Text(
+                text = "Автосброс статуса через:",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                StatusMoodExpiryPreset.entries.forEach { preset ->
+                  FilterChip(
+                    selected = selectedMoodPreset == preset,
+                    onClick = {
+                      selectedMoodPreset = preset
+                      if (customStatusInput.trim().isNotEmpty()) {
+                        saveCustomStatusWithExpiry(customStatusInput, preset)
+                      }
+                    },
+                    label = { Text(preset.labelRu) },
+                    modifier = Modifier.testTag("status_expiry_${preset.tagSuffix}"),
                   )
                 }
               }
@@ -1393,7 +1810,7 @@ fun ProfileAndIdScreen(
                     IconButton(
                       onClick = {
                         customStatusInput = ""
-                        onSaveCustomStatus("")
+                        saveCustomStatusWithExpiry("")
                       },
                       modifier = Modifier.testTag("clear_custom_status_button"),
                     ) {
@@ -1410,7 +1827,7 @@ fun ProfileAndIdScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 OutlinedButton(
-                  onClick = { onSaveCustomStatus(customStatusInput) },
+                  onClick = { saveCustomStatusWithExpiry(customStatusInput, selectedMoodPreset) },
                   modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -1645,6 +2062,42 @@ fun ProfileAndIdScreen(
                 }
               }
 
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "Показывать музыку в профиле",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                      text = if (shareListeningStatus) {
+                        "Другие пользователи видят трек, который сейчас играет у вас"
+                      } else {
+                        "Текущий трек скрыт от других пользователей"
+                      },
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Switch(
+                    checked = shareListeningStatus,
+                    onCheckedChange = onToggleShareListening,
+                    modifier = Modifier.testTag("profile_share_listening_switch"),
+                  )
+                }
+              }
+
               Text(
                 text = "Кто видит статус «был в сети»",
                 style = MaterialTheme.typography.labelMedium,
@@ -1833,9 +2286,25 @@ fun ProfileAndIdScreen(
       Scaffold(
         modifier = Modifier
           .fillMaxSize()
+          .then(
+            if (liquidGlass) {
+              Modifier.novaGlassAmbientBackground(0.20f, 0.14f, 0.11f)
+            } else {
+              Modifier
+            },
+          )
           .testTag("edit_profile_screen"),
+        containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
           TopAppBar(
+            modifier = if (liquidGlass) Modifier.novaLiquidGlassSheen(intensity = 0.48f) else Modifier,
+            colors = TopAppBarDefaults.topAppBarColors(
+              containerColor = if (liquidGlass) {
+                MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.28f else 0.46f)
+              } else {
+                MaterialTheme.colorScheme.surface
+              },
+            ),
             title = { Text("Редактировать профиль") },
             navigationIcon = {
               IconButton(
@@ -1857,6 +2326,45 @@ fun ProfileAndIdScreen(
             },
           )
         },
+        bottomBar = {
+          val isDialogUsernameValid = NovaChatLinks.isValidUsername(usernameInput, allowEmpty = true)
+          Surface(
+            color = if (liquidGlass) {
+              MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.64f)
+            } else {
+              MaterialTheme.colorScheme.surface
+            },
+            tonalElevation = if (liquidGlass) 0.dp else 2.dp,
+            modifier = Modifier
+              .fillMaxWidth()
+              .imePadding()
+              .navigationBarsPadding(),
+          ) {
+            Column {
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Button(
+                  onClick = { commitFullExtendedProfile(closeDialogOnSuccess = true) },
+                  enabled = nameInput.isNotBlank() && isDialogUsernameValid,
+                  modifier = Modifier
+                    .widthIn(max = 620.dp)
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("edit_profile_save_button"),
+                ) {
+                  Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text("Сохранить изменения", fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+          }
+        },
       ) { editPadding ->
         Box(
           modifier = Modifier
@@ -1869,45 +2377,84 @@ fun ProfileAndIdScreen(
               .widthIn(max = 620.dp)
               .fillMaxWidth()
               .verticalScroll(rememberScrollState())
-              .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Card(
-              shape = RoundedCornerShape(22.dp),
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+              shape = RoundedCornerShape(20.dp),
+              border = if (liquidGlass) rememberLiquidGlassBorder(highlighted = true, width = 0.75.dp) else null,
+              colors = CardDefaults.cardColors(
+                containerColor = if (liquidGlass) {
+                  MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.34f else 0.52f)
+                } else {
+                  MaterialTheme.colorScheme.surfaceContainer
+                },
+              ),
             ) {
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                  .then(if (liquidGlass) Modifier.novaLiquidGlassSheen(intensity = 0.48f) else Modifier)
+                  .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                NovaAvatar(
-                  displayName = nameInput.ifBlank { profile?.displayName ?: "Notechat" },
-                  avatarUrl = profile?.avatarUrl.orEmpty(),
-                  avatarPreset = profile?.avatarPreset ?: "nova_cyan",
-                  avatarAnimation = if (animatedAvatarsEnabled) avatarAnimInput else AvatarAnimationStyle.NONE,
-                  status = profile?.parsedStatus ?: UserStatus.ONLINE,
-                  isOnline = profile?.isActivelyOnline() ?: true,
-                  animatePulse = animatedAvatarsEnabled,
-                  size = 88.dp,
-                )
-                OutlinedButton(
-                  onClick = {
-                    photoPickerLauncher.launch(
-                      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                  },
-                  enabled = !isUploadingAvatar,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("edit_profile_upload_avatar_button"),
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                  Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text("Выбрать фото из галереи")
+                  NovaAvatar(
+                    displayName = nameInput.ifBlank { profile?.displayName ?: "Notechat" },
+                    avatarUrl = profile?.avatarUrl.orEmpty(),
+                    avatarPreset = profile?.avatarPreset ?: "nova_cyan",
+                    avatarAnimation = if (animatedAvatarsEnabled) avatarAnimInput else AvatarAnimationStyle.NONE,
+                    status = profile?.parsedStatus ?: UserStatus.ONLINE,
+                    isOnline = profile?.isActivelyOnline() ?: true,
+                    badgeBorderColor = MaterialTheme.colorScheme.surfaceContainer,
+                    animatePulse = animatedAvatarsEnabled,
+                    size = 64.dp,
+                  )
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    Text(
+                      text = nameInput.ifBlank { profile?.displayName ?: "Имя не указано" },
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = buildString {
+                        if (usernameInput.isNotBlank()) append("@$usernameInput")
+                        else append(profile?.novaId ?: "Notechat ID")
+                        if (availabilityNote.isNotBlank()) append(" • $availabilityNote")
+                      },
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    OutlinedButton(
+                      onClick = {
+                        photoPickerLauncher.launch(
+                          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                      },
+                      enabled = !isUploadingAvatar,
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                      modifier = Modifier
+                        .padding(top = 4.dp)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("edit_profile_upload_avatar_button"),
+                    ) {
+                      Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text("Выбрать фото", maxLines = 1)
+                    }
+                  }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                   items(AVATAR_PRESETS) { preset ->
@@ -1994,6 +2541,18 @@ fun ProfileAndIdScreen(
               onValueChange = { nameInput = it.take(80) },
               label = { Text("Отображаемое имя") },
               singleLine = true,
+              trailingIcon = if (nameInput.isNotEmpty()) {
+                {
+                  IconButton(
+                    onClick = { nameInput = "" },
+                    modifier = Modifier.testTag("edit_profile_clear_name_button"),
+                  ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Очистить имя")
+                  }
+                }
+              } else {
+                null
+              },
               modifier = Modifier
                 .fillMaxWidth()
                 .testTag("edit_profile_name_input"),
@@ -2007,6 +2566,18 @@ fun ProfileAndIdScreen(
               onValueChange = { usernameInput = NovaChatLinks.sanitizeUsernameInput(it) },
               label = { Text("Юзернейм") },
               prefix = { Text("@") },
+              trailingIcon = if (usernameInput.isNotEmpty()) {
+                {
+                  IconButton(
+                    onClick = { usernameInput = "" },
+                    modifier = Modifier.testTag("edit_profile_clear_username_button"),
+                  ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Очистить юзернейм")
+                  }
+                }
+              } else {
+                null
+              },
               isError = usernameInput.isNotEmpty() && !isEditDialogUsernameValid,
               supportingText = {
                 Text(
@@ -2029,16 +2600,62 @@ fun ProfileAndIdScreen(
               label = { Text("Статус-сообщение") },
               placeholder = { Text("Например: На связи ⚡") },
               singleLine = true,
+              trailingIcon = if (customStatusInput.isNotEmpty()) {
+                {
+                  IconButton(
+                    onClick = { customStatusInput = "" },
+                    modifier = Modifier.testTag("edit_profile_clear_status_button"),
+                  ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Очистить статус")
+                  }
+                }
+              } else {
+                null
+              },
               modifier = Modifier
                 .fillMaxWidth()
                 .testTag("edit_profile_custom_status_input"),
             )
+
+            val quickMoods = remember {
+              listOf("На связи ⚡", "Занят 🔥", "На учёбе 📚", "В дороге 🚗", "Сплю 🌙")
+            }
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.testTag("edit_profile_quick_mood_row"),
+            ) {
+              itemsIndexed(quickMoods) { idx, mood ->
+                AssistChip(
+                  onClick = { customStatusInput = mood },
+                  label = { Text(mood, maxLines = 1) },
+                  modifier = Modifier.testTag("edit_profile_status_chip_$idx"),
+                )
+              }
+            }
 
             OutlinedTextField(
               value = bioInput,
               onValueChange = { bioInput = it.take(240) },
               label = { Text("О себе") },
               maxLines = 4,
+              trailingIcon = if (bioInput.isNotEmpty()) {
+                {
+                  IconButton(
+                    onClick = { bioInput = "" },
+                    modifier = Modifier.testTag("edit_profile_clear_bio_button"),
+                  ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Очистить описание")
+                  }
+                }
+              } else {
+                null
+              },
+              supportingText = {
+                Text(
+                  text = "${bioInput.length}/240",
+                  modifier = Modifier.testTag("edit_profile_bio_counter"),
+                )
+              },
               modifier = Modifier
                 .fillMaxWidth()
                 .testTag("edit_profile_bio_input"),
@@ -2095,10 +2712,15 @@ fun ProfileAndIdScreen(
             Text("Статус присутствия", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               UserStatus.entries.forEach { st ->
                 val isCurrent = (profile?.parsedStatus ?: UserStatus.ONLINE) == st
+                val shortLabel = when (st) {
+                  UserStatus.ONLINE -> "В сети"
+                  UserStatus.DND -> "Не беспок."
+                  UserStatus.INVISIBLE -> "Скрыт"
+                }
                 Surface(
                   color =
                     if (isCurrent) MaterialTheme.colorScheme.primaryContainer
@@ -2106,22 +2728,28 @@ fun ProfileAndIdScreen(
                   shape = RoundedCornerShape(14.dp),
                   modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable { onSelectStatus(st) },
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                   ) {
-                    StatusIndicatorDot(status = st, isOnline = true, dotSize = 10.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
+                    StatusIndicatorDot(
+                      status = st,
+                      isOnline = true,
+                      borderColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                      dotSize = 10.dp,
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                      text = st.labelRu,
-                      style = MaterialTheme.typography.labelSmall,
+                      text = shortLabel,
+                      style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                       fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                       maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                      softWrap = false,
                     )
                   }
                 }
@@ -2174,17 +2802,6 @@ fun ProfileAndIdScreen(
                   modifier = Modifier.testTag("edit_profile_everyone_permission_switch"),
                 )
               }
-            }
-
-            Button(
-              onClick = { commitFullExtendedProfile(closeDialogOnSuccess = true) },
-              enabled = nameInput.isNotBlank() && isEditDialogUsernameValid,
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("edit_profile_save_button"),
-            ) {
-              Text("Сохранить изменения")
             }
           }
         }
@@ -2428,3 +3045,196 @@ fun ProfileAndIdScreen(
     )
   }
 }
+
+@Composable
+internal fun PrivacySnapshotCard(
+  discoverable: Boolean,
+  lastSeenVisibility: PrivacyAudience,
+  groupInvitePolicy: PrivacyAudience,
+  onApplyOpenPreset: () -> Unit,
+  onApplyPrivatePreset: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val privacyScore = remember(discoverable, lastSeenVisibility, groupInvitePolicy) {
+    var score = 0
+    if (!discoverable) score += 35
+    score += when (lastSeenVisibility) {
+      PrivacyAudience.NOBODY -> 35
+      PrivacyAudience.CONTACTS -> 20
+      PrivacyAudience.EVERYONE -> 0
+    }
+    score += when (groupInvitePolicy) {
+      PrivacyAudience.NOBODY -> 30
+      PrivacyAudience.CONTACTS -> 20
+      PrivacyAudience.EVERYONE -> 0
+    }
+    score.coerceIn(0, 100)
+  }
+  val levelLabel = when {
+    privacyScore >= 75 -> "Приватный"
+    privacyScore >= 35 -> "Сбалансированный"
+    else -> "Открытый"
+  }
+  val levelColor = when {
+    privacyScore >= 75 -> Color(0xFF10B981)
+    privacyScore >= 35 -> NovaCyan
+    else -> MaterialTheme.colorScheme.primary
+  }
+  val isOpenPreset = discoverable &&
+    lastSeenVisibility == PrivacyAudience.EVERYONE &&
+    groupInvitePolicy == PrivacyAudience.EVERYONE
+  val isPrivatePreset = !discoverable &&
+    lastSeenVisibility == PrivacyAudience.NOBODY &&
+    groupInvitePolicy != PrivacyAudience.EVERYONE
+
+  Card(
+    shape = RoundedCornerShape(22.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    modifier = modifier.testTag("profile_privacy_snapshot_card"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Shield,
+            contentDescription = null,
+            tint = levelColor,
+            modifier = Modifier.size(20.dp),
+          )
+          Text(
+            text = "Обзор приватности",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        Surface(
+          color = levelColor.copy(alpha = 0.16f),
+          shape = RoundedCornerShape(50),
+          modifier = Modifier.testTag("profile_privacy_level_badge"),
+        ) {
+          Text(
+            text = "$levelLabel • $privacyScore%",
+            style = MaterialTheme.typography.labelSmall,
+            color = levelColor,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        PrivacyMiniMetric(
+          label = "Поиск",
+          value = if (discoverable) "Виден" else "Скрыт",
+          modifier = Modifier.weight(1f),
+        )
+        PrivacyMiniMetric(
+          label = "Онлайн",
+          value = lastSeenVisibility.labelRu,
+          modifier = Modifier.weight(1f),
+        )
+        PrivacyMiniMetric(
+          label = "Группы",
+          value = groupInvitePolicy.labelRu,
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (isOpenPreset) {
+          Button(
+            onClick = onApplyOpenPreset,
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("privacy_preset_open_button"),
+          ) {
+            Text("Открытый", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        } else {
+          OutlinedButton(
+            onClick = onApplyOpenPreset,
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("privacy_preset_open_button"),
+          ) {
+            Text("Открытый", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
+        if (isPrivatePreset) {
+          Button(
+            onClick = onApplyPrivatePreset,
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("privacy_preset_private_button"),
+          ) {
+            Text("Приватный", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        } else {
+          OutlinedButton(
+            onClick = onApplyPrivatePreset,
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("privacy_preset_private_button"),
+          ) {
+            Text("Приватный", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrivacyMiniMetric(
+  label: String,
+  value: String,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shape = RoundedCornerShape(14.dp),
+    modifier = modifier,
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+      )
+      Text(
+        text = value,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+

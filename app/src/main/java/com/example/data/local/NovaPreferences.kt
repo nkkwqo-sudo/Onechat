@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
@@ -13,6 +14,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppMode
@@ -36,13 +38,18 @@ import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicTrackSource
 import com.example.data.model.NotificationAlertTone
 import com.example.data.model.NovaAppFont
+import com.example.data.model.NovaAppLanguage
 import com.example.data.model.NovaMusicTrack
 import com.example.data.model.PrivacyAudience
 import com.example.data.model.ScheduledMessageTask
 import com.example.data.model.ThemeMode
 import com.example.data.model.VibrationPatternPreset
+import com.example.data.model.decodePortableFavoriteStickersJson
+import com.example.data.model.encodePortableFavoriteStickersJson
 import com.example.performance.NovaPerfMode
+import com.example.performance.NovaPerformanceOptimizer
 import com.example.security.E2eeCryptoManager
+import com.example.ui.components.NovaGlassNeonColor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -86,6 +93,7 @@ data class NovaSettingsState(
   val ecPrivateKey: String = "",
   val perfMode: NovaPerfMode = NovaPerfMode.AUTO,
   val glassBlurIntensityDp: Float = 18f,
+  val glassNeonColor: NovaGlassNeonColor = NovaGlassNeonColor.ADAPTIVE,
   val encryptMessagesEnabled: Boolean = false,
   val quickReactionEmoji: String = "❤️",
   val defaultWallpaperTheme: ChatWallpaperTheme = ChatWallpaperTheme.DEFAULT,
@@ -103,6 +111,7 @@ data class NovaSettingsState(
   val messengerAccent: MessengerAccentPalette = MessengerAccentPalette.CYBER_CYAN,
   val appFont: NovaAppFont = NovaAppFont.DEFAULT,
   val avatarCornerStyle: AvatarCornerStyle = AvatarCornerStyle.CIRCLE,
+  val uiAnimationsEnabled: Boolean = true,
   val animatedAvatarsEnabled: Boolean = true,
   val autoPlayGifs: Boolean = true,
   val hapticFeedbackEnabled: Boolean = true,
@@ -115,7 +124,33 @@ data class NovaSettingsState(
   val quietHoursStartMinute: Int = 23 * 60,
   val quietHoursEndMinute: Int = 8 * 60,
   val notificationCooldownSec: Int = 3,
+  val liquidGlassEnabled: Boolean = true,
+  val shareListeningStatus: Boolean = true,
+  val appLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  val translationLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  val voiceTranscriptionLanguage: NovaAppLanguage = NovaAppLanguage.RUSSIAN,
+  val autoTranslateIncomingMessages: Boolean = false,
+  val liteResourceMode: Boolean = false,
+  val showStoriesStrip: Boolean = true,
+  val showGamesTab: Boolean = true,
+  val showMusicPlayerFeature: Boolean = true,
+  val consolePasswordHash: String = "",
+  val consolePasswordSalt: String = "",
 ) {
+  val hasConsolePassword: Boolean
+    get() = true
+
+  val effectiveConsolePasswordSalt: String
+    get() = consolePasswordSalt.ifBlank { DEFAULT_CONSOLE_SALT }
+
+  val effectiveConsolePasswordHash: String
+    get() = consolePasswordHash.ifBlank { DEFAULT_CONSOLE_HASH }
+
+  companion object {
+    const val DEFAULT_CONSOLE_SALT = "d4a5e88735b93b9a836ceceb22878290"
+    const val DEFAULT_CONSOLE_HASH = "b9d204d747df39ca6e60f622310dbf23c1f9202eef5a751f9a32471ed9466ddf"
+  }
+
   val effectiveDefaultWallpaperRaw: String
     get() = defaultWallpaperRaw.trim().ifBlank { defaultWallpaperTheme.name }
 
@@ -181,6 +216,19 @@ class NovaPreferences(context: Context) {
     val EC_KEY_OWNER_UID = stringPreferencesKey("ec_key_owner_uid")
     val PERF_MODE = stringPreferencesKey("perf_mode")
     val GLASS_BLUR_INTENSITY_DP = floatPreferencesKey("glass_blur_intensity_dp")
+    val GLASS_NEON_COLOR = stringPreferencesKey("glass_neon_color")
+    val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+    val SHARE_LISTENING_STATUS = booleanPreferencesKey("share_listening_status")
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
+    val TRANSLATION_LANGUAGE = stringPreferencesKey("translation_language")
+    val VOICE_TRANSCRIPTION_LANGUAGE = stringPreferencesKey("voice_transcription_language")
+    val AUTO_TRANSLATE_INCOMING = booleanPreferencesKey("auto_translate_incoming_messages")
+    val LITE_RESOURCE_MODE = booleanPreferencesKey("lite_resource_mode")
+    val SHOW_STORIES_STRIP = booleanPreferencesKey("show_stories_strip")
+    val SHOW_GAMES_TAB = booleanPreferencesKey("show_games_tab")
+    val SHOW_MUSIC_PLAYER_FEATURE = booleanPreferencesKey("show_music_player_feature")
+    val CONSOLE_PASSWORD_HASH = stringPreferencesKey("console_password_hash")
+    val CONSOLE_PASSWORD_SALT = stringPreferencesKey("console_password_salt")
     val DEVICE_ACCOUNTS_JSON = stringPreferencesKey("device_accounts_json")
     val PENDING_REG_LOGIN = stringPreferencesKey("pending_reg_login")
     val PENDING_REG_SALT = stringPreferencesKey("pending_reg_salt")
@@ -203,6 +251,7 @@ class NovaPreferences(context: Context) {
     val MESSENGER_ACCENT = stringPreferencesKey("messenger_accent")
     val APP_FONT = stringPreferencesKey("app_font")
     val AVATAR_CORNER_STYLE = stringPreferencesKey("avatar_corner_style")
+    val UI_ANIMATIONS_ENABLED = booleanPreferencesKey("ui_animations_enabled")
     val ANIMATED_AVATARS_ENABLED = booleanPreferencesKey("animated_avatars_enabled")
     val AUTO_PLAY_GIFS = booleanPreferencesKey("auto_play_gifs")
     val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
@@ -227,6 +276,10 @@ class NovaPreferences(context: Context) {
     fun installedStickerPacksJson(uid: String) = stringPreferencesKey("installed_sticker_packs_json_${uid.ifBlank { "default" }}")
     fun installedStoragePacksJson(uid: String) = stringPreferencesKey("installed_storage_packs_json_${uid.ifBlank { "default" }}")
     fun customStickerPacksJson(uid: String) = stringPreferencesKey("custom_sticker_packs_json_${uid.ifBlank { "default" }}")
+    fun favoriteCustomStickersJson(uid: String) = stringPreferencesKey("favorite_custom_stickers_json_${uid.ifBlank { "default" }}")
+    fun stickerAutoBackupEnabled(uid: String) = booleanPreferencesKey("sticker_auto_backup_enabled_${uid.ifBlank { "default" }}")
+    fun stickerLastBackupAtMs(uid: String) = longPreferencesKey("sticker_last_backup_at_ms_${uid.ifBlank { "default" }}")
+    fun stickerCloudPackCount(uid: String) = intPreferencesKey("sticker_cloud_pack_count_${uid.ifBlank { "default" }}")
     fun chatFoldersJson(uid: String) = stringPreferencesKey("chat_folders_json_${uid.ifBlank { "default" }}")
     fun lockedChatsJson(uid: String) = stringPreferencesKey("locked_chats_json_${uid.ifBlank { "default" }}")
     fun scheduledMessagesJson(uid: String) = stringPreferencesKey("scheduled_messages_json_${uid.ifBlank { "default" }}")
@@ -252,6 +305,10 @@ class NovaPreferences(context: Context) {
       val legacyTheme = ChatWallpaperTheme.fromRaw(prefs[Keys.DEFAULT_WALLPAPER_THEME])
       val rawWallpaper = prefs[Keys.DEFAULT_WALLPAPER_RAW]?.trim()?.ifBlank { legacyTheme.name } ?: legacyTheme.name
       val imgPath = prefs[Keys.DEFAULT_WALLPAPER_IMAGE_PATH].orEmpty()
+      val autoWeakDefaults = prefs[Keys.LITE_RESOURCE_MODE] == null &&
+        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
+        NovaPerformanceOptimizer.isVeryWeakDevice(appContext)
+      val effectiveLiteMode = prefs[Keys.LITE_RESOURCE_MODE] ?: autoWeakDefaults
       return NovaSettingsState(
         themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
         appMode = AppMode.fromRaw(prefs[Keys.APP_MODE]),
@@ -265,15 +322,15 @@ class NovaPreferences(context: Context) {
         messageSoundsEnabled = prefs[Keys.MESSAGE_SOUNDS_ENABLED] ?: true,
         vibrateEnabled = prefs[Keys.VIBRATE_ENABLED] ?: true,
         hideNotificationPreview = prefs[Keys.HIDE_NOTIFICATION_PREVIEW] ?: false,
-        compactMessages = prefs[Keys.COMPACT_MESSAGES] ?: false,
-        messageFontScale = (prefs[Keys.MESSAGE_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+        compactMessages = prefs[Keys.COMPACT_MESSAGES] ?: autoWeakDefaults,
+        messageFontScale = (prefs[Keys.MESSAGE_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
         sendByEnter = prefs[Keys.SEND_BY_ENTER] ?: false,
         readReceiptsEnabled = prefs[Keys.READ_RECEIPTS_ENABLED] ?: true,
         typingIndicatorsEnabled = prefs[Keys.TYPING_INDICATORS_ENABLED] ?: true,
         allowIncomingCalls = prefs[Keys.ALLOW_INCOMING_CALLS] ?: true,
         lastSeenVisibility = PrivacyAudience.fromRaw(prefs[Keys.LAST_SEEN_VISIBILITY]),
         groupInvitePolicy = PrivacyAudience.fromRaw(prefs[Keys.GROUP_INVITE_POLICY]),
-        autoCacheMedia = prefs[Keys.AUTO_CACHE_MEDIA] ?: true,
+        autoCacheMedia = prefs[Keys.AUTO_CACHE_MEDIA] ?: !autoWeakDefaults,
         customNovaId = prefs[Keys.CUSTOM_NOVA_ID] ?: "",
         hasSeenWelcomeCard = true,
         ecPublicKey = prefs[Keys.EC_PUBLIC_KEY] ?: "",
@@ -283,8 +340,9 @@ class NovaPreferences(context: Context) {
           if (rawPriv.isBlank() || E2eeCryptoManager.isSessionVaultLocked()) ""
           else E2eeCryptoManager.unsealIdentityPrivateKey(rawPriv, owner)
         },
-        perfMode = NovaPerfMode.fromRaw(prefs[Keys.PERF_MODE]),
+        perfMode = if (prefs[Keys.PERF_MODE] != null) NovaPerfMode.fromRaw(prefs[Keys.PERF_MODE]) else if (autoWeakDefaults) NovaPerfMode.ECO else NovaPerfMode.AUTO,
         glassBlurIntensityDp = (prefs[Keys.GLASS_BLUR_INTENSITY_DP] ?: 18f).coerceIn(0f, 32f),
+        glassNeonColor = NovaGlassNeonColor.fromRaw(prefs[Keys.GLASS_NEON_COLOR]),
         encryptMessagesEnabled = prefs[Keys.ENCRYPT_MESSAGES_ENABLED] ?: false,
         quickReactionEmoji = prefs[Keys.QUICK_REACTION_EMOJI]?.takeIf { it.isNotBlank() } ?: "❤️",
         defaultWallpaperTheme = legacyTheme,
@@ -302,11 +360,12 @@ class NovaPreferences(context: Context) {
         messengerAccent = MessengerAccentPalette.fromRaw(prefs[Keys.MESSENGER_ACCENT]),
         appFont = NovaAppFont.fromRaw(prefs[Keys.APP_FONT]),
         avatarCornerStyle = AvatarCornerStyle.fromRaw(prefs[Keys.AVATAR_CORNER_STYLE]),
-        animatedAvatarsEnabled = prefs[Keys.ANIMATED_AVATARS_ENABLED] ?: true,
-        autoPlayGifs = prefs[Keys.AUTO_PLAY_GIFS] ?: true,
+        uiAnimationsEnabled = prefs[Keys.UI_ANIMATIONS_ENABLED] ?: !autoWeakDefaults,
+        animatedAvatarsEnabled = prefs[Keys.ANIMATED_AVATARS_ENABLED] ?: !autoWeakDefaults,
+        autoPlayGifs = prefs[Keys.AUTO_PLAY_GIFS] ?: !autoWeakDefaults,
         hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
         showTimestampsSeconds = prefs[Keys.SHOW_TIMESTAMPS_SECONDS] ?: false,
-        linkPreviewsEnabled = prefs[Keys.LINK_PREVIEWS_ENABLED] ?: true,
+        linkPreviewsEnabled = prefs[Keys.LINK_PREVIEWS_ENABLED] ?: !autoWeakDefaults,
         updateNotificationsEnabled = prefs[Keys.UPDATE_NOTIFICATIONS_ENABLED] ?: true,
         secretChatScreenProtection = prefs[Keys.SECRET_CHAT_SCREEN_PROTECTION] ?: true,
         dndEnabled = prefs[Keys.DND_ENABLED] ?: false,
@@ -314,6 +373,18 @@ class NovaPreferences(context: Context) {
         quietHoursStartMinute = (prefs[Keys.QUIET_HOURS_START_MIN] ?: (23 * 60)).coerceIn(0, 1439),
         quietHoursEndMinute = (prefs[Keys.QUIET_HOURS_END_MIN] ?: (8 * 60)).coerceIn(0, 1439),
         notificationCooldownSec = (prefs[Keys.NOTIFICATION_COOLDOWN_SEC] ?: 3).coerceIn(0, 120),
+        liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: !autoWeakDefaults,
+        shareListeningStatus = prefs[Keys.SHARE_LISTENING_STATUS] ?: true,
+        appLanguage = NovaAppLanguage.fromRaw(prefs[Keys.APP_LANGUAGE]),
+        translationLanguage = NovaAppLanguage.fromRaw(prefs[Keys.TRANSLATION_LANGUAGE] ?: prefs[Keys.APP_LANGUAGE]),
+        voiceTranscriptionLanguage = NovaAppLanguage.fromRaw(prefs[Keys.VOICE_TRANSCRIPTION_LANGUAGE] ?: prefs[Keys.APP_LANGUAGE]),
+        autoTranslateIncomingMessages = prefs[Keys.AUTO_TRANSLATE_INCOMING] ?: false,
+        liteResourceMode = effectiveLiteMode,
+        showStoriesStrip = prefs[Keys.SHOW_STORIES_STRIP] ?: true,
+        showGamesTab = prefs[Keys.SHOW_GAMES_TAB] ?: true,
+        showMusicPlayerFeature = prefs[Keys.SHOW_MUSIC_PLAYER_FEATURE] ?: true,
+        consolePasswordHash = prefs[Keys.CONSOLE_PASSWORD_HASH] ?: "",
+        consolePasswordSalt = prefs[Keys.CONSOLE_PASSWORD_SALT] ?: "",
       )
     }
 
@@ -630,6 +701,84 @@ class NovaPreferences(context: Context) {
     }
   }
 
+  fun favoriteCustomStickersFlow(uid: String): Flow<List<CustomStickerItem>> =
+    appContext.novaDataStore.data.map { prefs ->
+      decodeCustomStickerItemsList(prefs[Keys.favoriteCustomStickersJson(uid)].orEmpty())
+    }
+
+  suspend fun toggleFavoriteCustomSticker(uid: String, item: CustomStickerItem): Boolean {
+    val scopeUid = uid.ifBlank { "default" }
+    if (item.id.isBlank()) return false
+    var added = false
+    appContext.novaDataStore.edit { prefs ->
+      val current = decodeCustomStickerItemsList(prefs[Keys.favoriteCustomStickersJson(scopeUid)].orEmpty())
+        .toMutableList()
+      val existingIdx = current.indexOfFirst { it.id == item.id }
+      if (existingIdx >= 0) {
+        current.removeAt(existingIdx)
+        added = false
+      } else {
+        current.add(0, item)
+        added = true
+      }
+      val bounded = current.distinctBy { it.id }.take(64)
+      if (bounded.isEmpty()) {
+        prefs.remove(Keys.favoriteCustomStickersJson(scopeUid))
+      } else {
+        prefs[Keys.favoriteCustomStickersJson(scopeUid)] = encodeCustomStickerItemsList(bounded)
+      }
+    }
+    return added
+  }
+
+  suspend fun replaceFavoriteCustomStickers(uid: String, items: List<CustomStickerItem>) {
+    val scopeUid = uid.ifBlank { "default" }
+    val bounded = items.filter { it.id.isNotBlank() }.distinctBy { it.id }.take(64)
+    appContext.novaDataStore.edit { prefs ->
+      if (bounded.isEmpty()) {
+        prefs.remove(Keys.favoriteCustomStickersJson(scopeUid))
+      } else {
+        prefs[Keys.favoriteCustomStickersJson(scopeUid)] = encodeCustomStickerItemsList(bounded)
+      }
+    }
+  }
+
+  fun stickerAutoBackupEnabledFlow(uid: String): Flow<Boolean> =
+    appContext.novaDataStore.data.map { prefs ->
+      prefs[Keys.stickerAutoBackupEnabled(uid)] ?: false
+    }
+
+  suspend fun setStickerAutoBackupEnabled(uid: String, enabled: Boolean) {
+    val scopeUid = uid.ifBlank { "default" }
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.stickerAutoBackupEnabled(scopeUid)] = enabled
+    }
+  }
+
+  fun stickerLastBackupAtMsFlow(uid: String): Flow<Long> =
+    appContext.novaDataStore.data.map { prefs ->
+      prefs[Keys.stickerLastBackupAtMs(uid)] ?: 0L
+    }
+
+  suspend fun setStickerLastBackupAtMs(uid: String, timestampMs: Long) {
+    val scopeUid = uid.ifBlank { "default" }
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.stickerLastBackupAtMs(scopeUid)] = timestampMs.coerceAtLeast(0L)
+    }
+  }
+
+  fun stickerCloudPackCountFlow(uid: String): Flow<Int> =
+    appContext.novaDataStore.data.map { prefs ->
+      prefs[Keys.stickerCloudPackCount(uid)] ?: 0
+    }
+
+  suspend fun setStickerCloudPackCount(uid: String, count: Int) {
+    val scopeUid = uid.ifBlank { "default" }
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.stickerCloudPackCount(scopeUid)] = count.coerceAtLeast(0)
+    }
+  }
+
   fun chatDraftsFlow(uid: String): Flow<Map<String, String>> =
     appContext.novaDataStore.data.map { prefs ->
       decodeDrafts(prefs[Keys.chatDraftsJson(uid)].orEmpty())
@@ -836,6 +985,96 @@ class NovaPreferences(context: Context) {
     appContext.novaDataStore.edit { it[Keys.GLASS_BLUR_INTENSITY_DP] = safe }
   }
 
+  suspend fun setGlassNeonColor(color: NovaGlassNeonColor) {
+    appContext.novaDataStore.edit { it[Keys.GLASS_NEON_COLOR] = color.name }
+  }
+
+  suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
+  }
+
+  suspend fun setShareListeningStatus(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.SHARE_LISTENING_STATUS] = enabled }
+  }
+
+  suspend fun setAppLanguage(language: NovaAppLanguage, syncTranslationAndVoice: Boolean = true) {
+    appContext.novaDataStore.edit { prefs ->
+      val prevApp = NovaAppLanguage.fromRaw(prefs[Keys.APP_LANGUAGE])
+      prefs[Keys.APP_LANGUAGE] = language.code
+      if (syncTranslationAndVoice || prefs[Keys.TRANSLATION_LANGUAGE].isNullOrBlank() || prefs[Keys.TRANSLATION_LANGUAGE] == prevApp.code) {
+        prefs[Keys.TRANSLATION_LANGUAGE] = language.code
+      }
+      if (syncTranslationAndVoice || prefs[Keys.VOICE_TRANSCRIPTION_LANGUAGE].isNullOrBlank() || prefs[Keys.VOICE_TRANSCRIPTION_LANGUAGE] == prevApp.code) {
+        prefs[Keys.VOICE_TRANSCRIPTION_LANGUAGE] = language.code
+      }
+    }
+  }
+
+  suspend fun setTranslationLanguage(language: NovaAppLanguage) {
+    appContext.novaDataStore.edit { it[Keys.TRANSLATION_LANGUAGE] = language.code }
+  }
+
+  suspend fun setVoiceTranscriptionLanguage(language: NovaAppLanguage) {
+    appContext.novaDataStore.edit { it[Keys.VOICE_TRANSCRIPTION_LANGUAGE] = language.code }
+  }
+
+  suspend fun setAutoTranslateIncomingMessages(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.AUTO_TRANSLATE_INCOMING] = enabled }
+  }
+
+  suspend fun setLiteResourceMode(enabled: Boolean) {
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.LITE_RESOURCE_MODE] = enabled
+      if (enabled) {
+        prefs[Keys.PERF_MODE] = NovaPerfMode.ECO.name
+        prefs[Keys.LIQUID_GLASS_ENABLED] = false
+        prefs[Keys.UI_ANIMATIONS_ENABLED] = false
+        prefs[Keys.ANIMATED_AVATARS_ENABLED] = false
+        prefs[Keys.AUTO_PLAY_GIFS] = false
+        prefs[Keys.AUTO_CACHE_MEDIA] = false
+        prefs[Keys.LINK_PREVIEWS_ENABLED] = false
+      } else {
+        prefs[Keys.PERF_MODE] = NovaPerfMode.AUTO.name
+        prefs[Keys.LIQUID_GLASS_ENABLED] = true
+        prefs[Keys.UI_ANIMATIONS_ENABLED] = true
+        prefs[Keys.ANIMATED_AVATARS_ENABLED] = true
+        prefs[Keys.AUTO_PLAY_GIFS] = true
+        prefs[Keys.AUTO_CACHE_MEDIA] = true
+        prefs[Keys.LINK_PREVIEWS_ENABLED] = true
+      }
+    }
+  }
+
+  suspend fun setShowStoriesStrip(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.SHOW_STORIES_STRIP] = enabled }
+  }
+
+  suspend fun setShowGamesTab(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.SHOW_GAMES_TAB] = enabled }
+  }
+
+  suspend fun setShowMusicPlayerFeature(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.SHOW_MUSIC_PLAYER_FEATURE] = enabled }
+  }
+
+  suspend fun setConsolePassword(password: String) {
+    val clean = password.trim()
+    require(clean.length >= 4) { "Пароль должен содержать минимум 4 символа" }
+    val salt = E2eeCryptoManager.generateSaltHex()
+    val hash = E2eeCryptoManager.hashPasscode(clean, salt)
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.CONSOLE_PASSWORD_SALT] = salt
+      prefs[Keys.CONSOLE_PASSWORD_HASH] = hash
+    }
+  }
+
+  suspend fun clearConsolePassword() {
+    appContext.novaDataStore.edit { prefs ->
+      prefs[Keys.CONSOLE_PASSWORD_SALT] = ""
+      prefs[Keys.CONSOLE_PASSWORD_HASH] = ""
+    }
+  }
+
   suspend fun setEncryptMessagesEnabled(enabled: Boolean) {
     appContext.novaDataStore.edit { it[Keys.ENCRYPT_MESSAGES_ENABLED] = enabled }
   }
@@ -883,7 +1122,7 @@ class NovaPreferences(context: Context) {
   }
 
   suspend fun setMessageFontScale(scale: Float) {
-    appContext.novaDataStore.edit { it[Keys.MESSAGE_FONT_SCALE] = scale.coerceIn(0.85f, 1.35f) }
+    appContext.novaDataStore.edit { it[Keys.MESSAGE_FONT_SCALE] = scale.coerceIn(0.80f, 1.50f) }
   }
 
   suspend fun setSendByEnter(enabled: Boolean) {
@@ -1602,6 +1841,10 @@ class NovaPreferences(context: Context) {
     )
   }.getOrNull()
 
+  suspend fun setUiAnimationsEnabled(enabled: Boolean) {
+    appContext.novaDataStore.edit { it[Keys.UI_ANIMATIONS_ENABLED] = enabled }
+  }
+
   suspend fun setAnimatedAvatarsEnabled(enabled: Boolean) {
     appContext.novaDataStore.edit { it[Keys.ANIMATED_AVATARS_ENABLED] = enabled }
   }
@@ -1785,6 +2028,13 @@ class NovaPreferences(context: Context) {
         prefs[Keys.customStickerPacksJson(firebaseUid)] = encodeCustomStickerPacks(mergedPacks)
       }
       prefs.remove(Keys.customStickerPacksJson(localUid))
+      val localFavoriteStickers = decodeCustomStickerItemsList(prefs[Keys.favoriteCustomStickersJson(localUid)].orEmpty())
+      if (localFavoriteStickers.isNotEmpty()) {
+        val fbFavs = decodeCustomStickerItemsList(prefs[Keys.favoriteCustomStickersJson(firebaseUid)].orEmpty())
+        val mergedFavs = (fbFavs + localFavoriteStickers).distinctBy { it.id }.take(64)
+        prefs[Keys.favoriteCustomStickersJson(firebaseUid)] = encodeCustomStickerItemsList(mergedFavs)
+      }
+      prefs.remove(Keys.favoriteCustomStickersJson(localUid))
       val localFolders = decodeChatFolders(prefs[Keys.chatFoldersJson(localUid)].orEmpty())
       if (localFolders.isNotEmpty()) {
         val fbFolders = decodeChatFolders(prefs[Keys.chatFoldersJson(firebaseUid)].orEmpty())
@@ -1953,6 +2203,7 @@ class NovaPreferences(context: Context) {
         prefs.remove(Keys.pinnedChatsJson(uid))
         prefs.remove(Keys.installedStickerPacksJson(uid))
         prefs.remove(Keys.customStickerPacksJson(uid))
+        prefs.remove(Keys.favoriteCustomStickersJson(uid))
         prefs.remove(Keys.chatFoldersJson(uid))
         prefs.remove(Keys.lockedChatsJson(uid))
         prefs.remove(Keys.scheduledMessagesJson(uid))
@@ -2101,6 +2352,7 @@ class NovaPreferences(context: Context) {
         prefs.remove(Keys.pinnedChatsJson(deleteEcKeysForUid))
         prefs.remove(Keys.installedStickerPacksJson(deleteEcKeysForUid))
         prefs.remove(Keys.customStickerPacksJson(deleteEcKeysForUid))
+        prefs.remove(Keys.favoriteCustomStickersJson(deleteEcKeysForUid))
         prefs.remove(Keys.chatFoldersJson(deleteEcKeysForUid))
         prefs.remove(Keys.lockedChatsJson(deleteEcKeysForUid))
         prefs.remove(Keys.scheduledMessagesJson(deleteEcKeysForUid))
@@ -2217,78 +2469,17 @@ class NovaPreferences(context: Context) {
     return arr.toString()
   }
 
-  private fun decodeCustomStickerPacks(raw: String): List<CustomStickerPack> {
-    if (raw.isBlank()) return emptyList()
-    return runCatching {
-      val arr = JSONArray(raw)
-      buildList {
-        for (i in 0 until arr.length()) {
-          val obj = arr.optJSONObject(i) ?: continue
-          val id = obj.optString("id")
-          val title = obj.optString("title")
-          if (id.isBlank() || title.isBlank()) continue
-          val stickersArr = obj.optJSONArray("stickers") ?: JSONArray()
-          val items = buildList {
-            for (j in 0 until stickersArr.length()) {
-              val sObj = stickersArr.optJSONObject(j) ?: continue
-              val sId = sObj.optString("id")
-              if (sId.isBlank()) continue
-              add(
-                CustomStickerItem(
-                  id = sId,
-                  label = sObj.optString("label", "Стикер"),
-                  emoji = sObj.optString("emoji", "✨"),
-                  startHex = sObj.optLong("startHex", 0xFF06B6D4),
-                  endHex = sObj.optLong("endHex", 0xFF2563EB),
-                  imageUrl = sObj.optString("imageUrl", ""),
-                  inlineBase64 = sObj.optString("inlineBase64", ""),
-                ),
-              )
-            }
-          }
-          add(
-            CustomStickerPack(
-              id = id,
-              title = title,
-              badgeEmoji = obj.optString("badgeEmoji", "🎨"),
-              stickers = items,
-              createdAtMs = obj.optLong("createdAtMs", 0L),
-            ),
-          )
-        }
-      }
-    }.getOrDefault(emptyList())
-  }
+  private fun decodeCustomStickerPacks(raw: String): List<CustomStickerPack> =
+    com.example.data.model.StickerPackJsonCodec.decodePacksList(raw)
 
-  private fun encodeCustomStickerPacks(packs: List<CustomStickerPack>): String {
-    val arr = JSONArray()
-    packs.distinctBy { it.id }.forEach { pack ->
-      val stickersArr = JSONArray()
-      pack.stickers.forEach { s ->
-        stickersArr.put(
-          JSONObject().apply {
-            put("id", s.id)
-            put("label", s.label)
-            put("emoji", s.emoji)
-            put("startHex", s.startHex)
-            put("endHex", s.endHex)
-            put("imageUrl", s.imageUrl)
-            put("inlineBase64", s.inlineBase64)
-          },
-        )
-      }
-      arr.put(
-        JSONObject().apply {
-          put("id", pack.id)
-          put("title", pack.title)
-          put("badgeEmoji", pack.badgeEmoji)
-          put("stickers", stickersArr)
-          put("createdAtMs", pack.createdAtMs)
-        },
-      )
-    }
-    return arr.toString()
-  }
+  private fun encodeCustomStickerPacks(packs: List<CustomStickerPack>): String =
+    com.example.data.model.StickerPackJsonCodec.encodePacksList(packs)
+
+  private fun decodeCustomStickerItemsList(raw: String): List<CustomStickerItem> =
+    decodePortableFavoriteStickersJson(raw)
+
+  private fun encodeCustomStickerItemsList(items: List<CustomStickerItem>): String =
+    encodePortableFavoriteStickersJson(items)
 
   private fun encodeDrafts(map: Map<String, String>): String {
     val obj = JSONObject()
@@ -2432,6 +2623,7 @@ class NovaPreferences(context: Context) {
       ?: DEFAULT_INSTALLED_STICKER_PACK_IDS
     val installedStorage = decodeStringSet(prefs[Keys.installedStoragePacksJson(scope)].orEmpty())
     val customPacksRaw = prefs[Keys.customStickerPacksJson(scope)].orEmpty()
+    val favoriteStickersRaw = prefs[Keys.favoriteCustomStickersJson(scope)].orEmpty()
     val foldersRaw = prefs[Keys.chatFoldersJson(scope)].orEmpty()
     val lockedSet = decodeStringSet(prefs[Keys.lockedChatsJson(scope)].orEmpty())
     val aliasesRaw = prefs[Keys.directAliasesJson(scope)].orEmpty()
@@ -2459,6 +2651,9 @@ class NovaPreferences(context: Context) {
       put("autoCacheMedia", settings.autoCacheMedia)
       put("perfMode", settings.perfMode.name)
       put("glassBlurIntensityDp", settings.glassBlurIntensityDp.toDouble())
+      put("glassNeonColor", settings.glassNeonColor.name)
+      put("liquidGlassEnabled", settings.liquidGlassEnabled)
+      put("shareListeningStatus", settings.shareListeningStatus)
       put("encryptMessagesEnabled", settings.encryptMessagesEnabled)
       put("quickReactionEmoji", settings.quickReactionEmoji)
       put("defaultWallpaperTheme", settings.defaultWallpaperTheme.name)
@@ -2474,6 +2669,7 @@ class NovaPreferences(context: Context) {
       put("defaultDirectSelfDestructSec", settings.defaultDirectSelfDestructSec)
       put("messengerAccent", settings.messengerAccent.name)
       put("avatarCornerStyle", settings.avatarCornerStyle.name)
+      put("uiAnimationsEnabled", settings.uiAnimationsEnabled)
       put("animatedAvatarsEnabled", settings.animatedAvatarsEnabled)
       put("autoPlayGifs", settings.autoPlayGifs)
       put("hapticFeedbackEnabled", settings.hapticFeedbackEnabled)
@@ -2486,12 +2682,19 @@ class NovaPreferences(context: Context) {
       put("quietHoursStartMinute", settings.quietHoursStartMinute)
       put("quietHoursEndMinute", settings.quietHoursEndMinute)
       put("notificationCooldownSec", settings.notificationCooldownSec)
+      put("liteResourceMode", settings.liteResourceMode)
+      put("showStoriesStrip", settings.showStoriesStrip)
+      put("showGamesTab", settings.showGamesTab)
+      put("showMusicPlayerFeature", settings.showMusicPlayerFeature)
+      put("appLanguage", settings.appLanguage.code)
+      put("appFont", settings.appFont.name)
       put("draftsJson", encodeDrafts(draftsMap))
       put("archivedChatsJson", encodeStringSet(archivedSet))
       put("pinnedChatsJson", encodeStringList(pinnedList))
       put("installedStickerPacksJson", encodeStringSet(installedStickers))
       put("installedStoragePacksJson", encodeStringSet(installedStorage))
       put("customStickerPacksJson", customPacksRaw)
+      put("favoriteCustomStickersJson", favoriteStickersRaw)
       put("chatFoldersJson", foldersRaw)
       put("lockedChatsJson", encodeStringSet(lockedSet))
       put("directAliasesJson", aliasesRaw)
@@ -2513,7 +2716,7 @@ class NovaPreferences(context: Context) {
       if (obj.has("hideNotificationPreview")) prefs[Keys.HIDE_NOTIFICATION_PREVIEW] = obj.optBoolean("hideNotificationPreview", false)
       if (obj.has("compactMessages")) prefs[Keys.COMPACT_MESSAGES] = obj.optBoolean("compactMessages", false)
       if (obj.has("messageFontScale")) {
-        prefs[Keys.MESSAGE_FONT_SCALE] = obj.optDouble("messageFontScale", 1.0).toFloat().coerceIn(0.85f, 1.35f)
+        prefs[Keys.MESSAGE_FONT_SCALE] = obj.optDouble("messageFontScale", 1.0).toFloat().coerceIn(0.80f, 1.50f)
       }
       if (obj.has("sendByEnter")) prefs[Keys.SEND_BY_ENTER] = obj.optBoolean("sendByEnter", false)
       if (obj.has("readReceiptsEnabled")) prefs[Keys.READ_RECEIPTS_ENABLED] = obj.optBoolean("readReceiptsEnabled", true)
@@ -2525,6 +2728,15 @@ class NovaPreferences(context: Context) {
       if (obj.has("perfMode")) prefs[Keys.PERF_MODE] = NovaPerfMode.fromRaw(obj.optString("perfMode")).name
       if (obj.has("glassBlurIntensityDp")) {
         prefs[Keys.GLASS_BLUR_INTENSITY_DP] = obj.optDouble("glassBlurIntensityDp", 18.0).toFloat().coerceIn(0f, 32f)
+      }
+      if (obj.has("glassNeonColor")) {
+        prefs[Keys.GLASS_NEON_COLOR] = NovaGlassNeonColor.fromRaw(obj.optString("glassNeonColor")).name
+      }
+      if (obj.has("liquidGlassEnabled")) {
+        prefs[Keys.LIQUID_GLASS_ENABLED] = obj.optBoolean("liquidGlassEnabled", true)
+      }
+      if (obj.has("shareListeningStatus")) {
+        prefs[Keys.SHARE_LISTENING_STATUS] = obj.optBoolean("shareListeningStatus", true)
       }
       if (obj.has("encryptMessagesEnabled")) prefs[Keys.ENCRYPT_MESSAGES_ENABLED] = obj.optBoolean("encryptMessagesEnabled", false)
       val reaction = obj.optString("quickReactionEmoji")
@@ -2561,6 +2773,7 @@ class NovaPreferences(context: Context) {
       }
       if (obj.has("messengerAccent")) prefs[Keys.MESSENGER_ACCENT] = MessengerAccentPalette.fromRaw(obj.optString("messengerAccent")).name
       if (obj.has("avatarCornerStyle")) prefs[Keys.AVATAR_CORNER_STYLE] = AvatarCornerStyle.fromRaw(obj.optString("avatarCornerStyle")).name
+      if (obj.has("uiAnimationsEnabled")) prefs[Keys.UI_ANIMATIONS_ENABLED] = obj.optBoolean("uiAnimationsEnabled", true)
       if (obj.has("animatedAvatarsEnabled")) prefs[Keys.ANIMATED_AVATARS_ENABLED] = obj.optBoolean("animatedAvatarsEnabled", true)
       if (obj.has("autoPlayGifs")) prefs[Keys.AUTO_PLAY_GIFS] = obj.optBoolean("autoPlayGifs", true)
       if (obj.has("hapticFeedbackEnabled")) prefs[Keys.HAPTIC_FEEDBACK_ENABLED] = obj.optBoolean("hapticFeedbackEnabled", true)
@@ -2573,6 +2786,12 @@ class NovaPreferences(context: Context) {
       if (obj.has("quietHoursStartMinute")) prefs[Keys.QUIET_HOURS_START_MIN] = obj.optInt("quietHoursStartMinute", 23 * 60).coerceIn(0, 1439)
       if (obj.has("quietHoursEndMinute")) prefs[Keys.QUIET_HOURS_END_MIN] = obj.optInt("quietHoursEndMinute", 8 * 60).coerceIn(0, 1439)
       if (obj.has("notificationCooldownSec")) prefs[Keys.NOTIFICATION_COOLDOWN_SEC] = obj.optInt("notificationCooldownSec", 3).coerceIn(0, 120)
+      if (obj.has("liteResourceMode")) prefs[Keys.LITE_RESOURCE_MODE] = obj.optBoolean("liteResourceMode", false)
+      if (obj.has("showStoriesStrip")) prefs[Keys.SHOW_STORIES_STRIP] = obj.optBoolean("showStoriesStrip", true)
+      if (obj.has("showGamesTab")) prefs[Keys.SHOW_GAMES_TAB] = obj.optBoolean("showGamesTab", true)
+      if (obj.has("showMusicPlayerFeature")) prefs[Keys.SHOW_MUSIC_PLAYER_FEATURE] = obj.optBoolean("showMusicPlayerFeature", true)
+      if (obj.has("appLanguage")) prefs[Keys.APP_LANGUAGE] = NovaAppLanguage.fromRaw(obj.optString("appLanguage")).code
+      if (obj.has("appFont")) prefs[Keys.APP_FONT] = NovaAppFont.fromRaw(obj.optString("appFont")).name
 
       val draftsJson = obj.optString("draftsJson")
       if (draftsJson.isNotBlank()) prefs[Keys.chatDraftsJson(scope)] = draftsJson
@@ -2586,6 +2805,8 @@ class NovaPreferences(context: Context) {
       if (storagePacksJson.isNotBlank()) prefs[Keys.installedStoragePacksJson(scope)] = storagePacksJson
       val customPacksJson = obj.optString("customStickerPacksJson")
       if (customPacksJson.isNotBlank()) prefs[Keys.customStickerPacksJson(scope)] = customPacksJson
+      val favStickersJson = obj.optString("favoriteCustomStickersJson")
+      if (favStickersJson.isNotBlank()) prefs[Keys.favoriteCustomStickersJson(scope)] = favStickersJson
       val foldersJson = obj.optString("chatFoldersJson")
       if (foldersJson.isNotBlank()) prefs[Keys.chatFoldersJson(scope)] = foldersJson
       val lockedJson = obj.optString("lockedChatsJson")

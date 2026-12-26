@@ -61,6 +61,7 @@ import com.example.data.model.CloudBackupSummary
 import com.example.data.model.CloudBackupUiState
 import com.example.data.model.CustomStickerItem
 import com.example.data.model.CustomStickerPack
+import com.example.data.model.StickerCloudSyncUiState
 import com.example.data.model.DecryptedComment
 import com.example.data.model.DecryptedMessage
 import com.example.data.model.DeviceAccountRecord
@@ -68,8 +69,10 @@ import com.example.data.model.DirectoryProfile
 import com.example.data.model.GlobalSearchResults
 import com.example.data.model.MessageDeliveryStatus
 import com.example.data.model.MessageSearchHit
+import com.example.data.model.MessageTranslationEntry
 import com.example.data.model.MessageType
 import com.example.data.model.NotificationAlertTone
+import com.example.data.model.NovaAppLanguage
 import com.example.data.model.NovaCallSession
 import com.example.data.model.NovaChatLinks
 import com.example.data.model.NovaGroupCallMeshCoordinator
@@ -77,10 +80,16 @@ import com.example.data.model.NovaPollLogic
 import com.example.data.model.NovaPollMetadataCodec
 import com.example.data.model.NovaSelfDestructFormatter
 import com.example.data.model.NovaStickerPackShareCodec
+import com.example.data.model.NovaVideoChannel
+import com.example.data.model.NovaVideoComment
+import com.example.data.model.NovaVideoItem
+import com.example.data.model.NovaVideoKind
+import com.example.data.model.NovaVideoReaction
 import com.example.data.model.PasswordVerificationAccess
 import com.example.data.model.PollMeta
 import com.example.data.model.PrivacyAudience
 import com.example.data.model.PrivateUserDoc
+import com.example.data.model.PublicStickerPack
 import com.example.data.model.VibrationPatternPreset
 import com.example.data.model.RemoteStickerItem
 import com.example.data.model.AppUpdateInfo
@@ -105,9 +114,12 @@ import com.example.data.model.UiState
 import com.example.data.model.UserReport
 import com.example.data.model.UserStatus
 import com.example.data.model.UserStatusStory
+import com.example.data.model.VoiceTranscriptEntry
+import com.example.data.model.decodePortableFavoriteStickersJson
 import com.example.data.remote.AppUpdateDownloadState
 import com.example.data.remote.NotechatUpdateManager
 import com.example.data.remote.NovaBackgroundSyncWorker
+import com.example.data.remote.NovaLanguageAiService
 import com.example.data.remote.NovaNotifications
 import com.example.data.remote.ScheduledMessageWorker
 import com.example.data.repository.AiStreamState
@@ -115,6 +127,7 @@ import com.example.data.repository.DeleteAccountOutcome
 import com.example.data.repository.FirebaseStickerPackRepository
 import com.example.data.repository.NovaMessengerRepository
 import com.example.data.repository.SpeakAiRepository
+import com.example.data.repository.StickerMarketRepository
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.flow.first
 import com.example.performance.NovaCacheAnalyzer
@@ -128,14 +141,20 @@ import com.example.security.E2eeCryptoManager
 import com.example.security.NovaSecureWipeEngine
 import com.example.security.ParsedQrContact
 import com.example.ui.components.ChatGameEngine
+import com.example.ui.components.buildSharedVideoMessageText
 import com.example.ui.screens.NovaMiniGame
 import com.example.ui.components.ConsoleCommandProcessor
 import com.example.ui.components.ConsoleCommandResult
 import com.example.ui.components.ConsoleCommandSnapshot
 import com.example.ui.components.ConsoleTerminalEntry
+import com.example.ui.components.MAX_CHAT_LOTTIE_INLINE_BASE64_LENGTH
+import com.example.ui.components.NovaAvatarBitmapCache
 import com.example.ui.components.NovaGifCatalog
 import com.example.ui.components.NovaGifPreset
+import com.example.ui.components.NovaGlassNeonColor
 import com.example.ui.components.NovaStickerCatalog
+import com.example.ui.components.StickerPackTagStore
+import kotlinx.coroutines.flow.onEach
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -293,8 +312,19 @@ class NovaViewModel(
   private val _voiceTranscripts = MutableStateFlow<Map<String, String>>(emptyMap())
   val voiceTranscripts: StateFlow<Map<String, String>> = _voiceTranscripts.asStateFlow()
 
+  private val _voiceTranscriptEntries = MutableStateFlow<Map<String, VoiceTranscriptEntry>>(emptyMap())
+  val voiceTranscriptEntries: StateFlow<Map<String, VoiceTranscriptEntry>> = _voiceTranscriptEntries.asStateFlow()
+
   private val _transcribingVoiceIds = MutableStateFlow<Set<String>>(emptySet())
   val transcribingVoiceIds: StateFlow<Set<String>> = _transcribingVoiceIds.asStateFlow()
+
+  private val _translatedMessages = MutableStateFlow<Map<String, MessageTranslationEntry>>(emptyMap())
+  val translatedMessages: StateFlow<Map<String, MessageTranslationEntry>> = _translatedMessages.asStateFlow()
+
+  private val _translatingMessageIds = MutableStateFlow<Set<String>>(emptySet())
+  val translatingMessageIds: StateFlow<Set<String>> = _translatingMessageIds.asStateFlow()
+
+  private val autoTranslatedMessageKeys = ConcurrentHashMap.newKeySet<String>()
 
   private val musicPlayer = NovaMusicPlayerManager.getInstance(appContext).apply {
     setChatAudioResolver { next -> playMusicTrackInternal(next, fromAutoNext = true) }
@@ -426,6 +456,38 @@ class NovaViewModel(
   val customStickerPacks: StateFlow<List<CustomStickerPack>> = preferences.customStickerPacksFlow(currentUserId)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+  val favoriteCustomStickers: StateFlow<List<CustomStickerItem>> = preferences.favoriteCustomStickersFlow(currentUserId)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+  val stickerAutoBackupEnabled: StateFlow<Boolean> = preferences.stickerAutoBackupEnabledFlow(currentUserId)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
+  private val stickerLastBackupAtMs: StateFlow<Long> = preferences.stickerLastBackupAtMsFlow(currentUserId)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
+
+  private val stickerCloudPackCount: StateFlow<Int> = preferences.stickerCloudPackCountFlow(currentUserId)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+  private val _stickerSyncWorking = MutableStateFlow(Triple(false, false, Pair<String?, String?>(null, null)))
+  private var stickerAutoBackupJob: Job? = null
+
+  val stickerCloudSyncState: StateFlow<StickerCloudSyncUiState> = combine(
+    stickerAutoBackupEnabled,
+    stickerLastBackupAtMs,
+    stickerCloudPackCount,
+    _stickerSyncWorking,
+  ) { autoEnabled, lastMs, count, (backingUp, restoring, messages) ->
+    StickerCloudSyncUiState(
+      isBackingUp = backingUp,
+      isRestoring = restoring,
+      autoSyncEnabled = autoEnabled,
+      lastBackupAtMs = lastMs,
+      cloudPackCount = count,
+      statusMessage = messages.first,
+      errorMessage = messages.second,
+    )
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StickerCloudSyncUiState())
+
   val directAliases: StateFlow<Map<String, String>> = preferences.directAliasesFlow(currentUserId)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
@@ -484,7 +546,12 @@ class NovaViewModel(
   private var lastTypingChatId: String? = null
 
   val perfConfig: StateFlow<NovaPerfConfig> =
-    settings.map { NovaPerformanceOptimizer.resolveConfig(appContext, it.perfMode) }
+    settings.map { NovaPerformanceOptimizer.resolveConfig(appContext, it.perfMode, it.liteResourceMode) }
+      .onEach { cfg ->
+        synchronized(decryptedTextCache) {
+          decryptedTextCache.resize(cfg.decryptedMessageCacheSize.coerceAtLeast(60))
+        }
+      }
       .stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000L),
@@ -536,6 +603,25 @@ class NovaViewModel(
       }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
+  private val localListeningSnapshot: StateFlow<Triple<String, String, Long>> =
+    combine(
+      musicPlayerState.map {
+        val t = it.activeTrack
+        if (t != null && t.title.isNotBlank()) {
+          Triple(t.title.trim().take(80), t.artist.trim().take(80), true)
+        } else {
+          Triple("", "", false)
+        }
+      }.distinctUntilChanged(),
+      settings.map { it.shareListeningStatus }.distinctUntilChanged(),
+    ) { (title, artist, hasTrack), shareEnabled ->
+      if (shareEnabled && hasTrack && title.isNotBlank()) {
+        Triple(title, artist, System.currentTimeMillis())
+      } else {
+        Triple("", "", 0L)
+      }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Triple("", "", 0L))
+
   val myProfile: StateFlow<DirectoryProfile?> =
     combine(
       repository.observeMyProfile(currentUserId)
@@ -546,7 +632,8 @@ class NovaViewModel(
         },
       preferences.profileAppearanceFlow(currentUserId),
       _optimisticProfileOverrides,
-    ) { remote, savedAppearance, optimisticMap ->
+      localListeningSnapshot,
+    ) { remote, savedAppearance, optimisticMap, (listenTitle, listenArtist, listenTs) ->
       val opt = optimisticMap[currentUserId]
       remote?.let { p ->
         val effBanner = opt?.bannerPreset?.takeIf { it.isNotBlank() }
@@ -558,10 +645,14 @@ class NovaViewModel(
         val effPreset = opt?.avatarPreset?.takeIf { it.isNotBlank() }
           ?: savedAppearance.avatarPreset?.takeIf { it.isNotBlank() }
           ?: p.avatarPreset
+        val useLocalListening = listenTitle.isNotBlank() && listenTs > 0L
         p.copy(
           bannerPreset = effBanner,
           avatarAnimation = effAnim,
           avatarPreset = effPreset,
+          listeningTrackTitle = if (useLocalListening) listenTitle else if (settings.value.shareListeningStatus) p.listeningTrackTitle else "",
+          listeningTrackArtist = if (useLocalListening) listenArtist else if (settings.value.shareListeningStatus) p.listeningTrackArtist else "",
+          listeningUpdatedAtMs = if (useLocalListening) listenTs else if (settings.value.shareListeningStatus) p.listeningUpdatedAtMs else 0L,
         )
       }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -694,6 +785,56 @@ class NovaViewModel(
     }.distinctUntilChanged()
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
 
+  val userOwnedChatChannels: StateFlow<List<ChatRoom>> =
+    chats.map { state ->
+      (state as? UiState.Success)?.data.orEmpty()
+        .filter { it.parsedType == ChatType.CHANNEL && it.ownerId == currentUserId }
+    }.distinctUntilChanged()
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+  val publicVideos: StateFlow<List<NovaVideoItem>> =
+    repository.observePublicVideos()
+      .catch { error ->
+        val fsErr = unwrapFirestoreError(error)
+        if (fsErr == null && error is CancellationException) throw error
+        Log.w(TAG, "Error observing publicVideos", fsErr ?: error)
+        emit(emptyList())
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+  val publicVideoChannels: StateFlow<List<NovaVideoChannel>> =
+    repository.observePublicVideoChannels()
+      .catch { error ->
+        val fsErr = unwrapFirestoreError(error)
+        if (fsErr == null && error is CancellationException) throw error
+        Log.w(TAG, "Error observing publicVideoChannels", fsErr ?: error)
+        emit(emptyList())
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+  private val _isPublishingPublicVideo = MutableStateFlow(false)
+  val isPublishingPublicVideo: StateFlow<Boolean> = _isPublishingPublicVideo.asStateFlow()
+
+  private val stickerMarketRepository: StickerMarketRepository by lazy {
+    StickerMarketRepository(appContext)
+  }
+
+  private val _marketRefreshTick = MutableStateFlow(0)
+  private val _isPublishingMarketPack = MutableStateFlow(false)
+  val isPublishingMarketPack: StateFlow<Boolean> = _isPublishingMarketPack.asStateFlow()
+
+  val publicStickerPacksState: StateFlow<UiState<List<PublicStickerPack>>> =
+    _marketRefreshTick.flatMapLatest {
+      stickerMarketRepository.observePublicPacks()
+        .map<List<PublicStickerPack>, UiState<List<PublicStickerPack>>> { UiState.Success(it) }
+        .catch { error ->
+          val fsErr = unwrapFirestoreError(error)
+          if (fsErr == null && error is CancellationException) throw error
+          Log.w(TAG, "Error observing publicStickerPacks", fsErr ?: error)
+          emit(UiState.Error((fsErr ?: error).localizedMessage ?: "Не удалось загрузить Маркет стикеров"))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
   val visibleStatuses: StateFlow<List<UserStatusStory>> =
     combine(activeStatuses, directContactUids) { statusState, contacts ->
       val all = (statusState as? UiState.Success)?.data.orEmpty()
@@ -783,17 +924,27 @@ class NovaViewModel(
       chats,
       directoryUsers,
       resolvedPeerMap,
-      settings,
-    ) { queryAndCategory, chatsState, dirState, peerMap, prefs ->
+      combine(settings, directAliases, chatPrefs, chatDrafts) { prefs, aliases, roomPrefs, drafts ->
+        SearchExtraInputs(
+          prefs = prefs,
+          directAliases = aliases,
+          chatPrefs = roomPrefs,
+          chatDrafts = drafts,
+        )
+      },
+    ) { queryAndCategory, chatsState, dirState, peerMap, extra ->
       SearchInputs(
         query = queryAndCategory.first,
         filterCategory = queryAndCategory.second,
         chatsState = chatsState,
         directoryState = dirState,
         peerMap = peerMap,
-        prefs = prefs,
+        prefs = extra.prefs,
+        directAliases = extra.directAliases,
+        chatPrefs = extra.chatPrefs,
+        chatDrafts = extra.chatDrafts,
       )
-    }.flatMapLatest { (cleanQuery, category, chatsState, dirState, peerMap, prefs) ->
+    }.flatMapLatest { (cleanQuery, category, chatsState, dirState, peerMap, prefs, aliases, roomPrefs, drafts) ->
       if (cleanQuery.isBlank() && category == SearchFilterCategory.ALL) {
         flowOf(GlobalSearchResults(filterCategory = category))
       } else {
@@ -806,6 +957,9 @@ class NovaViewModel(
               peerMap = peerMap,
               currentUserId = currentUserId,
               query = cleanQuery,
+              directAliases = aliases,
+              chatDrafts = drafts,
+              chatPrefs = roomPrefs,
             )
           } else {
             emptyList()
@@ -1002,10 +1156,17 @@ class NovaViewModel(
                 isPendingWrite = false,
               )
             }
-            val merged = (restoredOnly + activeLive)
-              .sortedBy { it.raw.createdAt?.toDate()?.time ?: 0L }
-            UiState.Success(merged) as UiState<List<DecryptedMessage>>
+            val sortedMerged = (restoredOnly + activeLive)
+              .sortedBy { it.raw.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+            val currentPerf = perfConfig.value
+            val cappedMerged = if (currentPerf.isEcoMode || currentPerf.isUltraLowEnd) {
+              sortedMerged.takeLast(currentPerf.maxVisibleMessagesWindow.coerceAtLeast(40))
+            } else {
+              sortedMerged
+            }
+            UiState.Success(cappedMerged) as UiState<List<DecryptedMessage>>
           }
+            .distinctUntilChanged()
             .flowOn(NovaPerformanceOptimizer.cryptoDispatcher)
             .catch { error ->
               val fsErr = unwrapFirestoreError(error)
@@ -1092,6 +1253,7 @@ class NovaViewModel(
     observeCallServiceBridgeActions()
     observeChatAudioAttachments()
     observeAnalyticsHistoryCache()
+    observeListeningStatusSync()
     viewModelScope.launch(Dispatchers.IO) {
       val cachedRestoredRooms = NovaLocalChatHistoryCache.loadRestoredRooms(appContext, currentUserId)
       if (cachedRestoredRooms.isNotEmpty()) {
@@ -1101,8 +1263,11 @@ class NovaViewModel(
           _restoredBackupMessages.value = cachedRestoredMsgs
         }
       }
+      val bootPerf = perfConfig.value
       repository.pruneDiskCachesForDeviceTier()
-      webRtcCallManager.prewarmFactory()
+      if (bootPerf.prewarmOnBoot) {
+        webRtcCallManager.prewarmFactory()
+      }
       ScheduledMessageWorker.rescheduleAllPending(appContext, currentUserId)
       syncNotificationPrefsMirror()
       syncFcmTokenAsync()
@@ -1112,7 +1277,7 @@ class NovaViewModel(
           context = appContext,
           publisherUid = currentUserId,
         )
-        if (initialCachedStoragePacks.isEmpty()) {
+        if (initialCachedStoragePacks.isEmpty() && !bootPerf.isUltraLowEnd) {
           refreshStorageStickerPacks(forceRefresh = false)
         }
       }
@@ -1128,9 +1293,11 @@ class NovaViewModel(
       syncNotificationPrefsMirror()
       syncFcmTokenAsync()
     }
-    viewModelScope.launch(NovaPerformanceOptimizer.mediaDispatcher) {
-      val batch = perfConfig.value.gifPrewarmBatchSize.coerceIn(4, 24)
-      NovaGifCatalog.prewarmPopularGifs(appContext, limit = batch)
+    val batch = perfConfig.value.gifPrewarmBatchSize.coerceIn(0, 24)
+    if (batch > 0) {
+      viewModelScope.launch(NovaPerformanceOptimizer.mediaDispatcher) {
+        NovaGifCatalog.prewarmPopularGifs(appContext, limit = batch)
+      }
     }
   }
 
@@ -1173,6 +1340,37 @@ class NovaViewModel(
 
   private fun isLocalOnlyAccount(): Boolean =
     currentUserId.startsWith("local_") || Firebase.auth.currentUser?.uid != currentUserId
+
+  private fun observeListeningStatusSync() {
+    var lastSyncedKey: Pair<String, String>? = null
+    viewModelScope.launch {
+      localListeningSnapshot.collect { (title, artist, updatedAtMs) ->
+        val nextKey = title to artist
+        if (nextKey == lastSyncedKey) return@collect
+        if (lastSyncedKey == null && title.isEmpty()) {
+          // Avoid unnecessary Firestore writes at cold start when nothing is playing
+          lastSyncedKey = nextKey
+          return@collect
+        }
+        lastSyncedKey = nextKey
+        if (isLocalOnlyAccount()) {
+          NovaLocalOfflineStore.updateProfile(
+            appContext,
+            currentUserId,
+            listeningTrackTitle = title,
+            listeningTrackArtist = artist,
+            listeningUpdatedAtMs = updatedAtMs,
+          )
+        } else {
+          repository.updateListeningStatus(
+            title = title,
+            artist = artist,
+            updatedAtMs = updatedAtMs,
+          )
+        }
+      }
+    }
+  }
 
   private fun observeMissingDirectPeers() {
     viewModelScope.launch {
@@ -1675,11 +1873,27 @@ class NovaViewModel(
   private fun registerConnectivityObserver() {
     runCatching {
       val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+      _isNetworkAvailable.value = checkCurrentNetworkAvailable()
       val cb = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-          _isNetworkAvailable.value = true
-          if (!isLocalOnlyAccount()) {
+          val connected = checkCurrentNetworkAvailable()
+          _isNetworkAvailable.value = connected
+          if (connected && !isLocalOnlyAccount()) {
             viewModelScope.launch { repository.setOnlinePresence(true) }
+          }
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+          val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) ||
+              checkCurrentNetworkAvailable())
+          val effective = if (hasInternet) checkCurrentNetworkAvailable() else false
+          val prev = _isNetworkAvailable.value
+          if (prev != effective) {
+            _isNetworkAvailable.value = effective
+            if (!isLocalOnlyAccount()) {
+              viewModelScope.launch { repository.setOnlinePresence(effective) }
+            }
           }
         }
 
@@ -1695,6 +1909,19 @@ class NovaViewModel(
       cm.registerDefaultNetworkCallback(cb)
     }.onFailure {
       Log.w(TAG, "Unable to register NetworkCallback: ${it.message}")
+    }
+  }
+
+  fun refreshNetworkStatus() {
+    val available = checkCurrentNetworkAvailable()
+    _isNetworkAvailable.value = available
+    if (!isLocalOnlyAccount()) {
+      viewModelScope.launch { repository.setOnlinePresence(available) }
+    }
+    _statusBanner.value = if (available) {
+      "Соединение активно (Онлайн)"
+    } else {
+      "Нет подключения к сети (Офлайн)"
     }
   }
 
@@ -2062,21 +2289,26 @@ class NovaViewModel(
     viewModelScope.launch(NovaPerformanceOptimizer.cryptoDispatcher) {
       chats.collect { state ->
         val rooms = (state as? UiState.Success)?.data.orEmpty()
-        if (rooms.isEmpty()) {
-          _cachedRoomMessagesForAnalytics.value = emptyMap()
+        val cfg = perfConfig.value
+        if (rooms.isEmpty() || cfg.isUltraLowEnd) {
+          if (_cachedRoomMessagesForAnalytics.value.isNotEmpty()) {
+            _cachedRoomMessagesForAnalytics.value = emptyMap()
+          }
           return@collect
         }
         val prefs = settings.value
         val dirList = (directoryUsers.value as? UiState.Success)?.data.orEmpty()
+        val roomCap = if (cfg.isEcoMode) 3 else cfg.maxChatSearchCacheRooms.coerceIn(4, 20)
+        val msgCap = if (cfg.isEcoMode) 25 else 80
         val resultMap = LinkedHashMap<String, List<DecryptedMessage>>()
-        for (room in rooms.take(40)) {
+        for (room in rooms.take(roomCap)) {
           val key = resolveChatKey(room, prefs, dirList)
           val keyHash = key.contentHashCode()
           val rawList = repository.fetchMessagesForSearch(
             chatRoom = room,
             uid = currentUserId,
             preferLocalOnly = true,
-          )
+          ).takeLast(msgCap)
           if (rawList.isNotEmpty()) {
             resultMap[room.id] = rawList.map { msg ->
               DecryptedMessage(
@@ -2286,6 +2518,117 @@ class NovaViewModel(
         val errMsg = err.localizedMessage ?: "Не удалось удалить резервную копию"
         _cloudBackupError.value = errMsg
         _statusBanner.value = errMsg
+      }
+    }
+  }
+
+  private fun scheduleStickerAutoBackup() {
+    if (!stickerAutoBackupEnabled.value || isLocalOnlyAccount()) return
+    stickerAutoBackupJob?.cancel()
+    stickerAutoBackupJob = viewModelScope.launch {
+      delay(2_200L)
+      if (stickerAutoBackupEnabled.value && !isLocalOnlyAccount()) {
+        backupCustomStickerPacksToFirestore(isAuto = true)
+      }
+    }
+  }
+
+  fun setStickerAutoBackupEnabled(enabled: Boolean) {
+    if (enabled && isLocalOnlyAccount()) {
+      _stickerSyncWorking.value = Triple(false, false, null to "Войдите в Google-аккаунт для авто-синхронизации")
+      _statusBanner.value = "Войдите в Google-аккаунт для авто-синхронизации стикеров"
+      return
+    }
+    viewModelScope.launch {
+      preferences.setStickerAutoBackupEnabled(currentUserId, enabled)
+      _stickerSyncWorking.value = Triple(
+        false,
+        false,
+        (if (enabled) "Авто-бэкап включён" else "Авто-бэкап выключен") to null,
+      )
+      if (enabled && !isLocalOnlyAccount()) {
+        backupCustomStickerPacksToFirestore(isAuto = true)
+      }
+    }
+  }
+
+  fun backupCustomStickerPacksToFirestore(isAuto: Boolean = false) {
+    if (isLocalOnlyAccount()) {
+      val msg = "Войдите в Google-аккаунт для бэкапа стикеров в Firestore"
+      _stickerSyncWorking.value = Triple(false, false, null to msg)
+      _statusBanner.value = msg
+      return
+    }
+    val cur = _stickerSyncWorking.value
+    if (cur.first || cur.second) return
+    viewModelScope.launch {
+      _stickerSyncWorking.value = Triple(true, false, null to null)
+      val packs = preferences.customStickerPacksFlow(currentUserId).first()
+      val favorites = preferences.favoriteCustomStickersFlow(currentUserId).first()
+      val autoEnabled = preferences.stickerAutoBackupEnabledFlow(currentUserId).first()
+      val res = repository.backupCustomStickerPacksToFirestore(
+        uid = currentUserId,
+        packs = packs,
+        favorites = favorites,
+        autoSyncEnabled = autoEnabled,
+      )
+      res.onSuccess { (count, ts) ->
+        preferences.setStickerLastBackupAtMs(currentUserId, ts)
+        preferences.setStickerCloudPackCount(currentUserId, count)
+        val msg = if (isAuto) {
+          "Авто-синхронизация: сохранено $count паков"
+        } else {
+          "Стикерпаки сохранены в Firestore ($count паков, ${favorites.size} избранных)"
+        }
+        _stickerSyncWorking.value = Triple(false, false, msg to null)
+        if (!isAuto) _statusBanner.value = msg
+      }.onFailure { err ->
+        val errMsg = err.localizedMessage ?: "Не удалось сохранить стикерпаки"
+        _stickerSyncWorking.value = Triple(false, false, null to errMsg)
+        if (!isAuto) _statusBanner.value = "Ошибка бэкапа стикеров: $errMsg"
+      }
+    }
+  }
+
+  fun restoreCustomStickerPacksFromFirestore() {
+    if (isLocalOnlyAccount()) {
+      val msg = "Войдите в Google-аккаунт для восстановления стикеров из Firestore"
+      _stickerSyncWorking.value = Triple(false, false, null to msg)
+      _statusBanner.value = msg
+      return
+    }
+    val cur = _stickerSyncWorking.value
+    if (cur.first || cur.second) return
+    viewModelScope.launch {
+      _stickerSyncWorking.value = Triple(false, true, null to null)
+      val res = repository.restoreCustomStickerPacksFromFirestore(currentUserId)
+      res.onSuccess { restored ->
+        if (restored.packs.isNotEmpty()) {
+          restored.packs.forEach { pack ->
+            preferences.saveCustomStickerPack(currentUserId, pack)
+            preferences.setStickerPackInstalled(currentUserId, pack.id, true)
+          }
+        }
+        if (restored.favorites.isNotEmpty()) {
+          val localFavs = preferences.favoriteCustomStickersFlow(currentUserId).first()
+          val mergedFavs = (restored.favorites + localFavs).distinctBy { it.id }.take(64)
+          preferences.replaceFavoriteCustomStickers(currentUserId, mergedFavs)
+        }
+        if (restored.updatedAtMs > 0L) {
+          preferences.setStickerLastBackupAtMs(currentUserId, restored.updatedAtMs)
+        }
+        preferences.setStickerCloudPackCount(currentUserId, restored.packs.size)
+        val msg = if (restored.packs.isEmpty() && restored.favorites.isEmpty()) {
+          "В Firestore пока нет сохранённых стикерпаков"
+        } else {
+          "Восстановлено из Firestore: ${restored.packs.size} паков, ${restored.favorites.size} избранных"
+        }
+        _stickerSyncWorking.value = Triple(false, false, msg to null)
+        _statusBanner.value = msg
+      }.onFailure { err ->
+        val errMsg = err.localizedMessage ?: "Не удалось восстановить стикерпаки"
+        _stickerSyncWorking.value = Triple(false, false, null to errMsg)
+        _statusBanner.value = "Ошибка восстановления стикеров: $errMsg"
       }
     }
   }
@@ -2957,6 +3300,7 @@ class NovaViewModel(
     badgeEmoji: String,
     stickers: List<CustomStickerItem>,
     onCreated: (CustomStickerPack) -> Unit = {},
+    category: String = "",
   ) {
     val cleanTitle = title.trim().take(40)
     if (cleanTitle.isBlank()) {
@@ -2973,11 +3317,13 @@ class NovaViewModel(
       badgeEmoji = badgeEmoji.trim().ifBlank { "🎨" }.take(8),
       stickers = stickers.take(32),
       createdAtMs = System.currentTimeMillis(),
+      category = category.trim().take(32),
     )
     viewModelScope.launch {
       preferences.saveCustomStickerPack(currentUserId, pack)
       preferences.setStickerPackInstalled(currentUserId, pack.id, true)
       _statusBanner.value = "Стикерпак «$cleanTitle» создан"
+      scheduleStickerAutoBackup()
       onCreated(pack)
     }
   }
@@ -3002,6 +3348,7 @@ class NovaViewModel(
         )
         preferences.addStickerToCustomPack(currentUserId, packId, item)
         _statusBanner.value = "Стикер добавлен в набор"
+        scheduleStickerAutoBackup()
         onDone()
       }.onFailure { err ->
         _statusBanner.value = err.localizedMessage ?: "Не удалось обработать изображение стикера"
@@ -3030,6 +3377,7 @@ class NovaViewModel(
       preferences.deleteCustomStickerPack(currentUserId, packId)
       preferences.setStickerPackInstalled(currentUserId, packId, false)
       _statusBanner.value = "Свой стикерпак удалён"
+      scheduleStickerAutoBackup()
     }
   }
 
@@ -3050,11 +3398,130 @@ class NovaViewModel(
       preferences.saveCustomStickerPack(currentUserId, normalized)
       preferences.setStickerPackInstalled(currentUserId, normalized.id, true)
       _statusBanner.value = "Стикерпак «$cleanTitle» импортирован"
+      scheduleStickerAutoBackup()
+    }
+  }
+
+  fun toggleFavoriteCustomSticker(item: CustomStickerItem) {
+    if (item.id.isBlank()) return
+    viewModelScope.launch {
+      val added = preferences.toggleFavoriteCustomSticker(currentUserId, item)
+      _statusBanner.value = if (added) {
+        "Стикер «${item.label}» добавлен в избранное"
+      } else {
+        "Стикер убран из избранного"
+      }
+      scheduleStickerAutoBackup()
+    }
+  }
+
+  fun syncFavoriteCustomStickersFromJson(rawJson: String) {
+    val parsed = decodePortableFavoriteStickersJson(rawJson)
+    viewModelScope.launch(Dispatchers.IO) {
+      preferences.replaceFavoriteCustomStickers(currentUserId, parsed)
+      scheduleStickerAutoBackup()
+    }
+  }
+
+  fun refreshMarketStickerPacks() {
+    _marketRefreshTick.value += 1
+  }
+
+  fun downloadMarketStickerPack(pack: PublicStickerPack) {
+    val decoded = pack.decodeCustomPack()
+    if (decoded == null) {
+      _statusBanner.value = "Не удалось распаковать стикерпак «${pack.title}»"
+      return
+    }
+    viewModelScope.launch {
+      preferences.saveCustomStickerPack(currentUserId, decoded)
+      preferences.setStickerPackInstalled(currentUserId, decoded.id, true)
+      if (pack.tags.isNotEmpty()) {
+        StickerPackTagStore.saveTagsForPack(appContext, decoded.id, pack.tags)
+      }
+      _statusBanner.value = "Набор «${pack.title}» установлен из Маркета"
+      scheduleStickerAutoBackup()
+      stickerMarketRepository.recordDownload(pack.id)
+    }
+  }
+
+  fun toggleLikeMarketStickerPack(pack: PublicStickerPack) {
+    val currentlyLiked = currentUserId in pack.likedBy
+    viewModelScope.launch {
+      stickerMarketRepository.toggleLike(pack.id, currentlyLiked).onFailure { err ->
+        _statusBanner.value = err.localizedMessage ?: "Не удалось обновить отметку"
+      }
+    }
+  }
+
+  fun publishStickerPackToMarket(
+    pack: CustomStickerPack,
+    description: String,
+    tags: List<String>,
+  ) {
+    if (_isPublishingMarketPack.value) return
+    viewModelScope.launch {
+      _isPublishingMarketPack.value = true
+      val res = stickerMarketRepository.publishPack(
+        pack = pack,
+        description = description,
+        tags = tags,
+        authorProfile = myProfile.value,
+      )
+      _isPublishingMarketPack.value = false
+      res.onSuccess {
+        _statusBanner.value = "Набор «${pack.title}» опубликован в Маркете"
+      }.onFailure { err ->
+        _statusBanner.value = err.localizedMessage ?: "Не удалось опубликовать набор"
+      }
+    }
+  }
+
+  fun deleteMarketStickerPack(pack: PublicStickerPack) {
+    viewModelScope.launch {
+      stickerMarketRepository.deletePack(pack.id)
+        .onSuccess {
+          _statusBanner.value = "Набор «${pack.title}» удалён из Маркета"
+        }
+        .onFailure { err ->
+          _statusBanner.value = err.localizedMessage ?: "Не удалось удалить набор"
+        }
+    }
+  }
+
+  fun saveQuickLottieToMyPack(item: CustomStickerItem) {
+    if (item.inlineBase64.length > MAX_CHAT_LOTTIE_INLINE_BASE64_LENGTH) {
+      _statusBanner.value = "Анимация слишком большая для сохранения в чат-пак (макс. ~370 КБ JSON)"
+      return
+    }
+    viewModelScope.launch {
+      val packId = "custom_lottie_quick"
+      val existing = customStickerPacks.value.firstOrNull { it.id == packId }
+      if (existing == null) {
+        val pack = CustomStickerPack(
+          id = packId,
+          title = "Мои Lottie",
+          badgeEmoji = "✨",
+          stickers = listOf(item),
+          createdAtMs = System.currentTimeMillis(),
+          category = "Анимация",
+        )
+        preferences.saveCustomStickerPack(currentUserId, pack)
+      } else if (existing.stickers.none { it.id == item.id || it.inlineBase64 == item.inlineBase64 }) {
+        preferences.addStickerToCustomPack(currentUserId, packId, item)
+      }
+      preferences.setStickerPackInstalled(currentUserId, packId, true)
+      _statusBanner.value = "Lottie «${item.label}» сохранён в «Мои Lottie»"
+      scheduleStickerAutoBackup()
     }
   }
 
   fun sendCustomSticker(item: CustomStickerItem) {
     val chat = selectedChat.value ?: return
+    if (item.inlineBase64.length > MAX_CHAT_LOTTIE_INLINE_BASE64_LENGTH) {
+      _statusBanner.value = "Стикер слишком большой для отправки в чат (макс. ~370 КБ JSON)"
+      return
+    }
     clearTypingNow()
     val encrypt = settings.value.encryptMessagesEnabled
     viewModelScope.launch {
@@ -3280,6 +3747,10 @@ class NovaViewModel(
     voicePlayer.cyclePlaybackSpeed()
   }
 
+  fun setVoicePlaybackSpeed(speed: Float) {
+    voicePlayer.setPlaybackSpeed(speed)
+  }
+
   fun sendMediaAttachment(uri: Uri, kind: MessageType, caption: String = "") {
     val chat = selectedChat.value ?: return
     clearTypingNow()
@@ -3364,6 +3835,16 @@ class NovaViewModel(
   }
 
   fun transcribeVoiceMessage(message: DecryptedMessage) {
+    transcribeVoiceMessageWithLanguage(
+      message = message,
+      targetLanguage = settings.value.voiceTranscriptionLanguage,
+    )
+  }
+
+  fun transcribeVoiceMessageWithLanguage(
+    message: DecryptedMessage,
+    targetLanguage: NovaAppLanguage = settings.value.voiceTranscriptionLanguage,
+  ) {
     val chat = selectedChat.value ?: return
     val msgId = message.raw.id
     if (msgId.isBlank() || msgId in _transcribingVoiceIds.value) return
@@ -3377,16 +3858,122 @@ class NovaViewModel(
         sharedKeyBytes = key,
       )
       audioRes.onSuccess { audioBytes ->
-        val aiRes = aiRepository.transcribeVoiceAudio(audioBytes)
-        aiRes.onSuccess { transcript ->
-          _voiceTranscripts.value = _voiceTranscripts.value + (msgId to transcript)
+        val aiRes = withContext(Dispatchers.IO) {
+          NovaLanguageAiService.transcribeVoiceAudio(
+            audioBytes = audioBytes,
+            targetLanguage = targetLanguage,
+            rawMimeType = message.raw.mediaMimeType,
+          )
+        }
+        aiRes.onSuccess { result ->
+          _voiceTranscripts.value = _voiceTranscripts.value + (msgId to result.text)
+          _voiceTranscriptEntries.value = _voiceTranscriptEntries.value + (
+            msgId to VoiceTranscriptEntry(
+              messageId = msgId,
+              text = result.text,
+              targetLanguage = targetLanguage,
+              detectedLanguage = result.detectedLanguage,
+              isError = false,
+            )
+          )
         }.onFailure { err ->
-          _statusBanner.value = err.localizedMessage ?: "Не удалось расшифровать голос"
+          val errText = err.localizedMessage ?: "Не удалось расшифровать голос"
+          _voiceTranscripts.value = _voiceTranscripts.value + (msgId to errText)
+          _voiceTranscriptEntries.value = _voiceTranscriptEntries.value + (
+            msgId to VoiceTranscriptEntry(
+              messageId = msgId,
+              text = errText,
+              targetLanguage = targetLanguage,
+              detectedLanguage = null,
+              isError = true,
+            )
+          )
+          _statusBanner.value = errText
         }
       }.onFailure { err ->
-        _statusBanner.value = err.localizedMessage ?: "Не удалось загрузить аудио для расшифровки"
+        val errText = err.localizedMessage ?: "Не удалось загрузить аудио для расшифровки"
+        _statusBanner.value = errText
       }
       _transcribingVoiceIds.value = _transcribingVoiceIds.value - msgId
+    }
+  }
+
+  fun translateIncomingMessage(
+    message: DecryptedMessage,
+    targetLanguage: NovaAppLanguage = settings.value.translationLanguage,
+  ) {
+    val msgId = message.raw.id
+    val cleanSource = message.text.trim()
+    if (msgId.isBlank() || cleanSource.isBlank() || msgId in _translatingMessageIds.value) return
+    val existing = _translatedMessages.value[msgId]
+    if (existing != null && !existing.isError && existing.targetLanguage == targetLanguage) {
+      _translatedMessages.value = _translatedMessages.value + (msgId to existing.copy(isExpanded = true))
+      return
+    }
+    viewModelScope.launch {
+      _translatingMessageIds.value = _translatingMessageIds.value + msgId
+      val res = withContext(Dispatchers.IO) {
+        NovaLanguageAiService.translateMessage(
+          sourceText = cleanSource,
+          targetLanguage = targetLanguage,
+        )
+      }
+      res.onSuccess { translated ->
+        _translatedMessages.value = _translatedMessages.value + (
+          msgId to MessageTranslationEntry(
+            messageId = msgId,
+            targetLanguage = targetLanguage,
+            translatedText = translated,
+            isExpanded = true,
+            isError = false,
+          )
+        )
+      }.onFailure { err ->
+        val errText = err.localizedMessage ?: "Не удалось перевести сообщение"
+        _translatedMessages.value = _translatedMessages.value + (
+          msgId to MessageTranslationEntry(
+            messageId = msgId,
+            targetLanguage = targetLanguage,
+            translatedText = errText,
+            isExpanded = true,
+            isError = true,
+          )
+        )
+        _statusBanner.value = errText
+      }
+      _translatingMessageIds.value = _translatingMessageIds.value - msgId
+    }
+  }
+
+  fun toggleMessageTranslationExpanded(messageId: String) {
+    val existing = _translatedMessages.value[messageId] ?: return
+    _translatedMessages.value = _translatedMessages.value + (
+      messageId to existing.copy(isExpanded = !existing.isExpanded)
+    )
+  }
+
+  private fun autoTranslateIncomingBatchIfEnabled(list: List<DecryptedMessage>) {
+    val currentSettings = settings.value
+    if (!currentSettings.autoTranslateIncomingMessages) return
+    val targetLang = currentSettings.translationLanguage
+    val candidates = list
+      .asReversed()
+      .asSequence()
+      .filter { item ->
+        val raw = item.raw
+        raw.id.isNotBlank() &&
+          raw.senderId != currentUserId &&
+          MessageType.fromRaw(raw.messageType) == MessageType.TEXT &&
+          item.text.isNotBlank() &&
+          raw.id !in _translatingMessageIds.value
+      }
+      .take(4)
+      .toList()
+    for (candidate in candidates) {
+      val dedupeKey = "${candidate.raw.id}:${targetLang.code}"
+      if (autoTranslatedMessageKeys.add(dedupeKey)) {
+        translateIncomingMessage(candidate, targetLang)
+      }
     }
   }
 
@@ -3642,15 +4229,19 @@ class NovaViewModel(
         if (additions.isNotEmpty()) {
           _observedChatAudioEntries.value = _observedChatAudioEntries.value + additions
         }
+        autoTranslateIncomingBatchIfEnabled(list)
       }
     }
     viewModelScope.launch(Dispatchers.IO) {
       chats.collect { state ->
+        val cfg = perfConfig.value
+        if (!settings.value.showMusicPlayerFeature || cfg.isUltraLowEnd) return@collect
         val rooms = (state as? UiState.Success)?.data.orEmpty()
         if (rooms.isEmpty()) return@collect
-        val roomTitles: Map<String, String> = rooms.associate { it.id to resolveRoomTitleForMusic(it) }
+        val roomCap = cfg.maxChatSearchCacheRooms.coerceIn(3, 18)
+        val roomTitles: Map<String, String> = rooms.take(roomCap).associate { it.id to resolveRoomTitleForMusic(it) }
         val collected = LinkedHashMap<String, Pair<NovaMusicTrack, ChatMessage>>()
-        for (room in rooms.take(40)) {
+        for (room in rooms.take(roomCap)) {
           val localMsgs = repository.fetchMessagesForSearch(
             chatRoom = room,
             uid = currentUserId,
@@ -3833,6 +4424,14 @@ class NovaViewModel(
     _statusBanner.value = "Эквалайзер: ${preset.labelRu}"
   }
 
+  fun setMusicCustomEqBand(bandIndex: Int, normalizedLevel: Float) {
+    musicPlayer.setCustomEqBand(bandIndex, normalizedLevel)
+  }
+
+  fun setMusicCrossfadeSeconds(seconds: Int) {
+    musicPlayer.setCrossfadeSeconds(seconds)
+  }
+
   fun setMusicSleepTimerMinutes(minutes: Int?) {
     musicPlayer.setSleepTimerMinutes(minutes)
     _statusBanner.value = if (minutes == null || minutes <= 0) {
@@ -3958,14 +4557,10 @@ class NovaViewModel(
 
   fun startOrJoinGroupCall(chatRoom: ChatRoom) {
     if (isLocalOnlyAccount()) {
-      _statusBanner.value = "Привяжите Google почту для групповых звонков"
+      _statusBanner.value = "Привяжите Google почту для голосовых комнат"
       return
     }
-    if (chatRoom.parsedType != ChatType.GROUP) return
-    if (chatRoom.memberUids.size < 2) {
-      _statusBanner.value = "Добавьте ещё участников в группу для звонка"
-      return
-    }
+    if (chatRoom.parsedType != ChatType.GROUP && chatRoom.parsedType != ChatType.CHANNEL) return
     val existing = activeGroupCallsByChatId.value[chatRoom.id]
     viewModelScope.launch {
       if (existing != null) {
@@ -3981,7 +4576,7 @@ class NovaViewModel(
         joinRes.onSuccess {
           startCallSignalingObservers(existing.id)
         }.onFailure { err ->
-          _statusBanner.value = err.localizedMessage ?: "Не удалось присоединиться к звонку"
+          _statusBanner.value = err.localizedMessage ?: "Не удалось присоединиться к эфиру"
         }
         return@launch
       }
@@ -3994,8 +4589,59 @@ class NovaViewModel(
         _isCallMinimized.value = false
         startCallSignalingObservers(session.id)
       }.onFailure { err ->
-        _statusBanner.value = err.localizedMessage ?: "Не удалось начать групповой звонок"
+        _statusBanner.value = err.localizedMessage ?: "Не удалось запустить голосовую комнату"
       }
+    }
+  }
+
+  fun invitePersonToGroupCall(
+    callSession: NovaCallSession,
+    user: DirectoryProfile,
+  ) {
+    if (!callSession.groupCall || user.userId.isBlank()) return
+    if (user.userId in callSession.resolvedActiveParticipantUids) {
+      _statusBanner.value = "${user.displayName.ifBlank { "Участник" }} уже в эфире"
+      return
+    }
+    val room = (chats.value as? UiState.Success)?.data?.firstOrNull { it.id == callSession.chatId }
+      ?: selectedChat.value?.takeIf { it.id == callSession.chatId }
+    viewModelScope.launch {
+      var targetRoom = room
+      if (room != null && room.parsedType == ChatType.GROUP && user.userId !in room.memberUids) {
+        val addRes = repository.addMembersToGroup(room, listOf(user.userId))
+        addRes.onSuccess { updatedRoom ->
+          targetRoom = updatedRoom
+        }.onFailure { err ->
+          _statusBanner.value = err.localizedMessage ?: "Не удалось добавить участника в группу"
+          return@launch
+        }
+      }
+
+      val callInviteRes = repository.inviteUserToGroupCall(callSession, user.userId)
+      if (callInviteRes.isFailure) {
+        _statusBanner.value = callInviteRes.exceptionOrNull()?.localizedMessage
+          ?: "Не удалось пригласить в голосовой чат"
+        return@launch
+      }
+
+      val safeName = user.displayName.ifBlank { user.username.ifBlank { "участник" } }
+      val roomRef = targetRoom
+      if (roomRef != null) {
+        val shouldEncrypt = settings.value.encryptMessagesEnabled && !roomRef.publicRoom
+        val dirList = (directoryUsers.value as? UiState.Success)?.data.orEmpty()
+        val key = if (shouldEncrypt) resolveChatKey(roomRef, settings.value, dirList) else null
+        val kindLabel = if (roomRef.parsedType == ChatType.CHANNEL) "аудиоэфиру" else "голосовому чату"
+        repository.sendEncryptedMessage(
+          chatRoom = roomRef,
+          plaintext = "📞 $safeName, присоединяйтесь к $kindLabel в «${roomRef.title.ifBlank { "чате" }}»!",
+          myProfile = myProfile.value,
+          messageType = MessageType.TEXT,
+          senderType = SenderType.USER,
+          sharedKeyBytes = key,
+          encrypt = shouldEncrypt && key != null,
+        )
+      }
+      _statusBanner.value = "Приглашение отправлено: $safeName"
     }
   }
 
@@ -4022,13 +4668,15 @@ class NovaViewModel(
     val room = (chats.value as? UiState.Success)?.data?.firstOrNull { it.id == callSession.chatId }
       ?: selectedChat.value?.takeIf { it.id == callSession.chatId }
       ?: return
+    val isChannel = room.parsedType == ChatType.CHANNEL
     viewModelScope.launch {
       val shouldEncrypt = settings.value.encryptMessagesEnabled && !room.publicRoom
       val dirList = (directoryUsers.value as? UiState.Success)?.data.orEmpty()
       val key = if (shouldEncrypt) resolveChatKey(room, settings.value, dirList) else null
+      val kindLabel = if (isChannel) "аудиоэфиру" else "голосовому чату"
       val res = repository.sendEncryptedMessage(
         chatRoom = room,
-        plaintext = "📞 Присоединяйтесь к групповому звонку в «${room.title.ifBlank { "группе" }}»!",
+        plaintext = "📞 Присоединяйтесь к $kindLabel в «${room.title.ifBlank { if (isChannel) "канале" else "группе" }}»!",
         myProfile = myProfile.value,
         messageType = MessageType.TEXT,
         senderType = SenderType.USER,
@@ -4036,7 +4684,7 @@ class NovaViewModel(
         encrypt = shouldEncrypt && key != null,
       )
       _statusBanner.value = if (res.isSuccess) {
-        "Приглашение отправлено в чат группы"
+        if (isChannel) "Приглашение отправлено в канал" else "Приглашение отправлено в чат группы"
       } else {
         "Не удалось отправить приглашение"
       }
@@ -5409,9 +6057,156 @@ class NovaViewModel(
     }
   }
 
+  fun setLiteResourceMode(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setLiteResourceMode(enabled)
+      if (enabled) {
+        synchronized(decryptedTextCache) {
+          decryptedTextCache.resize(140)
+          decryptedTextCache.trimToSize(60)
+        }
+        _cachedRoomMessagesForAnalytics.value = emptyMap()
+        NovaAvatarBitmapCache.clear()
+        NovaMediaThumbCache.clear()
+        val report = withContext(Dispatchers.IO) {
+          NovaPerformanceOptimizer.resolveConfig(appContext, NovaPerfMode.ECO, liteModeOverride = true)
+          repository.pruneDiskCachesForDeviceTier()
+          NovaPerformanceOptimizer.runDeepOptimizationPass(appContext, currentUserId)
+        }
+        _lastOptimizationReport.value = report
+        _statusBanner.value = "Ультра-Лайт режим включён • ОЗУ: ${report.usedHeapMb} МБ"
+      } else {
+        val cfg = NovaPerformanceOptimizer.resolveConfig(appContext, NovaPerfMode.AUTO, liteModeOverride = false)
+        synchronized(decryptedTextCache) {
+          decryptedTextCache.resize(cfg.decryptedMessageCacheSize.coerceAtLeast(140))
+        }
+        _statusBanner.value = "Эффекты и стандартная производительность восстановлены"
+      }
+    }
+  }
+
+  fun setShowStoriesStrip(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setShowStoriesStrip(enabled)
+      _statusBanner.value = if (enabled) "Истории в чатах включены" else "Истории скрыты для лёгкости интерфейса"
+    }
+  }
+
+  fun setShowGamesTab(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setShowGamesTab(enabled)
+      _statusBanner.value = if (enabled) "Вкладка мини-игр включена" else "Вкладка мини-игр отключена"
+    }
+  }
+
+  fun setShowMusicPlayerFeature(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setShowMusicPlayerFeature(enabled)
+      if (!enabled) {
+        stopMusicPlayer()
+      }
+      _statusBanner.value = if (enabled) "Встроенный плеер включён" else "Музыкальный плеер отключён"
+    }
+  }
+
   fun setGlassBlurIntensityDp(dp: Float) {
     viewModelScope.launch {
       preferences.setGlassBlurIntensityDp(dp.coerceIn(0f, 32f))
+    }
+  }
+
+  fun setGlassNeonColor(color: NovaGlassNeonColor) {
+    viewModelScope.launch {
+      preferences.setGlassNeonColor(color)
+      _statusBanner.value = "Неоновая рамка: ${color.labelRu}"
+    }
+  }
+
+  fun setLiquidGlassEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setLiquidGlassEnabled(enabled)
+      _statusBanner.value = if (enabled) "Жидкое стекло включено" else "Жидкое стекло отключено"
+    }
+  }
+
+  fun setShareListeningStatus(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setShareListeningStatus(enabled)
+      if (!enabled) {
+        if (isLocalOnlyAccount()) {
+          NovaLocalOfflineStore.updateProfile(
+            appContext,
+            currentUserId,
+            listeningTrackTitle = "",
+            listeningTrackArtist = "",
+            listeningUpdatedAtMs = 0L,
+          )
+        } else {
+          repository.updateListeningStatus(title = "", artist = "", updatedAtMs = 0L)
+        }
+      }
+      _statusBanner.value = if (enabled) {
+        "Музыка отображается в профиле"
+      } else {
+        "Музыка скрыта из профиля"
+      }
+    }
+  }
+
+  fun setAppLanguage(language: NovaAppLanguage) {
+    viewModelScope.launch {
+      preferences.setAppLanguage(language, syncTranslationAndVoice = false)
+      _statusBanner.value = "Язык интерфейса: ${language.flagEmoji} ${language.nativeName}"
+    }
+  }
+
+  fun setTranslationLanguage(language: NovaAppLanguage) {
+    viewModelScope.launch {
+      preferences.setTranslationLanguage(language)
+      _statusBanner.value = "Язык перевода сообщений: ${language.flagEmoji} ${language.nativeName}"
+    }
+  }
+
+  fun setVoiceTranscriptionLanguage(language: NovaAppLanguage) {
+    viewModelScope.launch {
+      preferences.setVoiceTranscriptionLanguage(language)
+      _statusBanner.value = "Язык расшифровки голоса: ${language.flagEmoji} ${language.nativeName}"
+    }
+  }
+
+  fun setAutoTranslateIncomingMessages(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.setAutoTranslateIncomingMessages(enabled)
+      _statusBanner.value = if (enabled) {
+        "Автоперевод входящих сообщений включён"
+      } else {
+        "Автоперевод входящих сообщений выключен"
+      }
+    }
+  }
+
+  fun setConsolePassword(password: String) {
+    val clean = password.trim()
+    if (clean.length < 4) return
+    viewModelScope.launch {
+      preferences.setConsolePassword(clean)
+      _statusBanner.value = "Пароль консоли разработчика обновлён"
+    }
+  }
+
+  fun verifyConsolePassword(password: String): Boolean {
+    val cur = settings.value
+    return E2eeCryptoManager.verifyPasscode(
+      pin = password.trim(),
+      salt = cur.effectiveConsolePasswordSalt,
+      expectedHash = cur.effectiveConsolePasswordHash,
+    )
+  }
+
+  fun clearConsolePassword() {
+    viewModelScope.launch {
+      preferences.clearConsolePassword()
+      _statusBanner.value = "Пароль консоли разработчика сброшен"
     }
   }
 
@@ -5995,6 +6790,10 @@ class NovaViewModel(
     }
   }
 
+  fun setUiAnimationsEnabled(enabled: Boolean) {
+    viewModelScope.launch { preferences.setUiAnimationsEnabled(enabled) }
+  }
+
   fun setAnimatedAvatarsEnabled(enabled: Boolean) {
     viewModelScope.launch { preferences.setAnimatedAvatarsEnabled(enabled) }
   }
@@ -6550,6 +7349,99 @@ class NovaViewModel(
     }
   }
 
+  fun playNimMove(gameId: String, rowIndex: Int, takeCount: Int) {
+    val chat = selectedChat.value ?: return
+    val game = chatGamesById.value[gameId] ?: return
+    if (game.parsedStatus == ChatGameStatus.FINISHED) return
+    val uid = currentUserId
+    if (uid.isBlank()) return
+
+    viewModelScope.launch {
+      val activeGame = if (game.opponentUid.isBlank() && game.creatorUid != uid) {
+        repository.joinChatGameSession(chat, game, myProfile.value).getOrElse { err ->
+          _statusBanner.value = err.localizedMessage ?: "Не удалось войти в партию"
+          return@launch
+        }
+      } else {
+        game
+      }
+
+      val isSandbox = chat.id.startsWith("local_saved_") ||
+        (activeGame.opponentUid.isBlank() && activeGame.creatorUid == uid)
+      if (!isSandbox && activeGame.turnUid.isNotBlank() && activeGame.turnUid != uid) return@launch
+
+      val nextBoard = ChatGameEngine.applyNimMove(activeGame.boardState, rowIndex, takeCount) ?: return@launch
+      val finished = ChatGameEngine.isNimFinished(nextBoard)
+      val nextStatus = if (finished) ChatGameStatus.FINISHED else ChatGameStatus.ACTIVE
+      val winnerUid = if (finished) uid else ""
+      val nextTurnUid = when {
+        finished -> ""
+        activeGame.opponentUid.isBlank() -> activeGame.creatorUid
+        uid == activeGame.creatorUid -> activeGame.opponentUid
+        else -> activeGame.creatorUid
+      }
+      val winnerName = if (uid == activeGame.creatorUid) {
+        activeGame.creatorName.ifBlank { "Игрок 1" }
+      } else {
+        activeGame.opponentName.ifBlank { "Игрок 2" }
+      }
+      val resultNote = if (finished) "Победа $winnerName — забрал последнюю палочку!" else ""
+
+      val updates = buildMap<String, Any> {
+        put("boardState", nextBoard)
+        put("status", nextStatus.name)
+        put("turnUid", nextTurnUid)
+        if (winnerUid.isNotBlank()) put("winnerUid", winnerUid)
+        if (resultNote.isNotBlank()) put("resultNote", resultNote)
+      }
+      repository.updateChatGameSession(
+        chatRoom = chat,
+        gameId = activeGame.id,
+        updates = updates,
+        localSession = activeGame.copy(
+          boardState = nextBoard,
+          status = nextStatus.name,
+          turnUid = nextTurnUid,
+          winnerUid = winnerUid,
+          resultNote = resultNote,
+        ),
+      )
+    }
+  }
+
+  fun shareVideoToChat(
+    chatRoom: ChatRoom,
+    video: NovaVideoItem,
+    comment: String = "",
+    onResult: ((Boolean, String?) -> Unit)? = null,
+  ) {
+    val text = buildSharedVideoMessageText(video, comment)
+    val encrypt = settings.value.encryptMessagesEnabled
+    viewModelScope.launch {
+      val dirList = (directoryUsers.value as? UiState.Success)?.data.orEmpty()
+      val key = resolveChatKeyForMutation(chatRoom, dirList)
+      val msgType = if (chatRoom.parsedType == ChatType.CHANNEL) MessageType.POST else MessageType.TEXT
+      val res = repository.sendEncryptedMessage(
+        chatRoom = chatRoom,
+        plaintext = text,
+        myProfile = myProfile.value,
+        messageType = msgType,
+        senderType = SenderType.USER,
+        sharedKeyBytes = key,
+        encrypt = encrypt && key != null,
+      )
+      if (res.isSuccess) {
+        playMessageSentSoundIfEnabled()
+        _statusBanner.value = "Видео отправлено в «${chatRoom.title}»"
+        onResult?.invoke(true, null)
+      } else {
+        val err = res.exceptionOrNull()?.localizedMessage ?: "Не удалось отправить видео в чат"
+        _statusBanner.value = err
+        onResult?.invoke(false, err)
+      }
+    }
+  }
+
   fun playRpsChoice(gameId: String, choice: ChatGameEngine.RpsChoice) {
     val chat = selectedChat.value ?: return
     val game = chatGamesById.value[gameId] ?: return
@@ -6782,6 +7674,122 @@ class NovaViewModel(
     }
   }
 
+  fun publishPublicVideo(
+    videoId: String,
+    title: String,
+    description: String,
+    category: String,
+    kind: NovaVideoKind,
+    localFilePath: String,
+    durationSec: Int,
+    channelId: String,
+    channelTitle: String,
+    channelHandle: String,
+    channelAvatarEmoji: String,
+    channelDescription: String,
+    linkedChatId: String = "",
+    accentStartArgb: Long,
+    accentEndArgb: Long,
+    onDone: (Boolean, String?) -> Unit = { _, _ -> },
+  ) {
+    viewModelScope.launch {
+      _isPublishingPublicVideo.value = true
+      val res = repository.publishPublicVideo(
+        videoId = videoId,
+        title = title,
+        description = description,
+        category = category,
+        kind = kind,
+        localFile = File(localFilePath),
+        durationSec = durationSec,
+        channelId = channelId,
+        channelTitle = channelTitle,
+        channelHandle = channelHandle,
+        channelAvatarEmoji = channelAvatarEmoji,
+        channelDescription = channelDescription,
+        linkedChatId = linkedChatId,
+        accentStartArgb = accentStartArgb,
+        accentEndArgb = accentEndArgb,
+      )
+      _isPublishingPublicVideo.value = false
+      res.onSuccess {
+        _statusBanner.value = if (kind == NovaVideoKind.SHORT) {
+          "Короткое видео опубликовано для всех пользователей!"
+        } else {
+          "Видео опубликовано для всех пользователей!"
+        }
+        onDone(true, null)
+      }.onFailure { err ->
+        val msg = err.localizedMessage ?: "Видео сохранено локально (облако недоступно)"
+        _statusBanner.value = msg
+        onDone(false, msg)
+      }
+    }
+  }
+
+  fun toggleRemoteVideoReaction(videoId: String, targetReaction: NovaVideoReaction) {
+    viewModelScope.launch {
+      repository.togglePublicVideoReaction(videoId, targetReaction)
+    }
+  }
+
+  fun recordRemoteVideoView(videoId: String) {
+    viewModelScope.launch {
+      repository.recordPublicVideoView(videoId)
+    }
+  }
+
+  fun toggleRemoteChannelSubscription(channelId: String) {
+    viewModelScope.launch {
+      repository.toggleVideoChannelSubscription(channelId)
+    }
+  }
+
+  fun deleteRemotePublicVideo(videoId: String) {
+    viewModelScope.launch {
+      repository.deletePublicVideo(videoId)
+    }
+  }
+
+  fun observePublicVideoComments(videoId: String): Flow<List<NovaVideoComment>> =
+    repository.observePublicVideoComments(videoId)
+
+  fun addPublicVideoComment(
+    videoId: String,
+    text: String,
+    parentCommentId: String = "",
+    authorAvatarEmoji: String = "💬",
+    onResult: ((Boolean, String?) -> Unit)? = null,
+  ) {
+    val authorName = myProfile.value?.displayName?.takeIf { it.isNotBlank() } ?: "Пользователь Notechat"
+    viewModelScope.launch {
+      val res = repository.addPublicVideoComment(
+        videoId = videoId,
+        authorName = authorName,
+        authorAvatarEmoji = authorAvatarEmoji,
+        text = text,
+        parentCommentId = parentCommentId,
+      )
+      res.onSuccess {
+        onResult?.invoke(true, null)
+      }.onFailure { err ->
+        onResult?.invoke(false, err.localizedMessage ?: "Не удалось отправить комментарий")
+      }
+    }
+  }
+
+  fun togglePublicVideoCommentLike(videoId: String, commentId: String) {
+    viewModelScope.launch {
+      repository.togglePublicVideoCommentLike(videoId, commentId)
+    }
+  }
+
+  fun deletePublicVideoComment(videoId: String, commentId: String) {
+    viewModelScope.launch {
+      repository.deletePublicVideoComment(videoId, commentId)
+    }
+  }
+
   fun clearBanner() {
     _statusBanner.value = null
   }
@@ -6808,6 +7816,13 @@ class NovaViewModel(
   }
 }
 
+private data class SearchExtraInputs(
+  val prefs: NovaSettingsState,
+  val directAliases: Map<String, String>,
+  val chatPrefs: Map<String, PrivateUserDoc>,
+  val chatDrafts: Map<String, String>,
+)
+
 private data class SearchInputs(
   val query: String,
   val filterCategory: SearchFilterCategory,
@@ -6815,6 +7830,9 @@ private data class SearchInputs(
   val directoryState: UiState<List<DirectoryProfile>>,
   val peerMap: Map<String, DirectoryProfile>,
   val prefs: NovaSettingsState,
+  val directAliases: Map<String, String>,
+  val chatPrefs: Map<String, PrivateUserDoc>,
+  val chatDrafts: Map<String, String>,
 )
 
 object NovaSearchMatcher {
@@ -6835,30 +7853,72 @@ object NovaSearchMatcher {
     peerMap: Map<String, DirectoryProfile>,
     currentUserId: String,
     query: String,
+  ): List<ChatRoom> = filterChats(
+    chats = chats,
+    peerMap = peerMap,
+    currentUserId = currentUserId,
+    query = query,
+    directAliases = emptyMap(),
+    chatDrafts = emptyMap(),
+    chatPrefs = emptyMap(),
+  )
+
+  fun filterChats(
+    chats: List<ChatRoom>,
+    peerMap: Map<String, DirectoryProfile>,
+    currentUserId: String,
+    query: String,
+    directAliases: Map<String, String>,
+    chatDrafts: Map<String, String> = emptyMap(),
+    chatPrefs: Map<String, PrivateUserDoc> = emptyMap(),
+    activeOnly: Boolean = false,
   ): List<ChatRoom> {
     val rawQ = query.trim()
-    if (rawQ.isEmpty()) return chats
+    if (rawQ.isEmpty()) {
+      return if (activeOnly) chats.filter { chatPrefs[it.id]?.archived != true } else chats
+    }
     val low = rawQ.lowercase()
     val isAiAliasQuery = low.contains("zawqon") || low.contains("zavqon") || low.contains("speakai") || low.contains("speak ai")
     val q = if (low.contains("zawqon")) rawQ.replace("zawqon", "zavqon", ignoreCase = true) else rawQ
-    return chats.filter { room ->
-      val peerNames = room.memberUids
-        .filter { it != currentUserId }
-        .mapNotNull { peerMap[it] }
+    val cleanHandle = q.removePrefix("@")
+    val matched = chats.filter { room ->
+      if (activeOnly && chatPrefs[room.id]?.archived == true) return@filter false
+      val otherUids = room.memberUids.filter { it != currentUserId }
+      val peerProfiles = otherUids.mapNotNull { peerMap[it] }
+      val aliasMatch = otherUids.any { uid ->
+        directAliases[uid]?.contains(q, ignoreCase = true) == true
+      }
+      val draftMatch = chatDrafts[room.id]?.contains(q, ignoreCase = true) == true
       (isAiAliasQuery && room.parsedType == ChatType.AI) ||
+        aliasMatch ||
+        draftMatch ||
         room.title.contains(q, ignoreCase = true) ||
         room.title.contains(rawQ, ignoreCase = true) ||
-        room.username.contains(q.removePrefix("@"), ignoreCase = true) ||
+        room.username.contains(cleanHandle, ignoreCase = true) ||
         room.displayUsername.contains(q, ignoreCase = true) ||
         room.description.contains(q, ignoreCase = true) ||
         room.lastMessagePreview.contains(q, ignoreCase = true) ||
         room.lastMessageSenderName.contains(q, ignoreCase = true) ||
-        peerNames.any {
+        peerProfiles.any {
           it.displayName.contains(q, ignoreCase = true) ||
-            it.username.contains(q.removePrefix("@"), ignoreCase = true) ||
-            it.novaId.contains(q, ignoreCase = true)
+            it.username.contains(cleanHandle, ignoreCase = true) ||
+            it.novaId.contains(q, ignoreCase = true) ||
+            it.customStatus.contains(q, ignoreCase = true)
         }
     }
+    return matched.sortedWith(
+      compareBy<ChatRoom> { chatPrefs[it.id]?.archived == true }
+        .thenByDescending { room ->
+          val otherUid = room.memberUids.firstOrNull { it != currentUserId }
+          val peer = otherUid?.let { peerMap[it] }
+          val alias = otherUid?.let { directAliases[it] }.orEmpty()
+          val titleMatched = room.title.startsWith(q, ignoreCase = true) ||
+            alias.startsWith(q, ignoreCase = true) ||
+            (peer?.displayName?.startsWith(q, ignoreCase = true) == true)
+          if (titleMatched) 1 else 0
+        }
+        .thenByDescending { it.updatedAt?.toDate()?.time ?: 0L },
+    )
   }
 
   fun filterContacts(

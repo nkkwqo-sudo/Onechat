@@ -81,6 +81,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -88,7 +89,12 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
 import com.example.data.local.NovaPreferences
+import com.example.data.local.NovaSettingsState
 import com.example.data.model.DeviceAccountRecord
+import com.example.data.model.NovaAppLanguage
+import com.example.data.model.NovaAuthLocalization
+import com.example.ui.components.NovaLanguagePickerBottomSheet
+import com.example.ui.components.NovaLanguageSelectorPill
 import com.example.ui.theme.DeepCobalt
 import com.example.ui.theme.ElectricIndigo
 import com.example.ui.theme.NovaCyan
@@ -256,6 +262,11 @@ fun AuthScreen(
 
   var showPrivacyPolicySheet by remember { mutableStateOf(false) }
   var privacyPolicyAccepted by remember { mutableStateOf(false) }
+  var showLanguageSheet by remember { mutableStateOf(false) }
+
+  val settingsState by preferences.settingsFlow.collectAsStateWithLifecycle(initialValue = NovaSettingsState())
+  val selectedLanguage = settingsState.appLanguage
+  val authCopy = remember(selectedLanguage) { NovaAuthLocalization.forLanguage(selectedLanguage) }
 
   var isLoading by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -351,13 +362,22 @@ fun AuthScreen(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Защищённое общение • E2EE AES-256-GCM",
+          text = authCopy.subtitle,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        NovaLanguageSelectorPill(
+          selectedLanguage = selectedLanguage,
+          prefixLabel = authCopy.languageLabel,
+          onClick = { showLanguageSheet = true },
+          modifier = Modifier.testTag("auth_language_selector_button"),
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         SingleChoiceSegmentedButtonRow(
           modifier = Modifier
@@ -365,6 +385,11 @@ fun AuthScreen(
             .testTag("auth_mode_tabs"),
         ) {
           AuthTabMode.entries.forEachIndexed { index, mode ->
+            val tabLabel = when (mode) {
+              AuthTabMode.GOOGLE -> authCopy.googleTab
+              AuthTabMode.REGISTER -> authCopy.registerTab
+              AuthTabMode.ID_USER -> authCopy.idUserTab
+            }
             SegmentedButton(
               selected = selectedMode == mode,
               onClick = {
@@ -375,7 +400,7 @@ fun AuthScreen(
               modifier = Modifier.testTag("auth_tab_${mode.name}"),
             ) {
               Text(
-                text = mode.labelRu,
+                text = tabLabel,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -409,13 +434,13 @@ fun AuthScreen(
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = NovaCyan, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = "Вход и регистрация через Google",
+                      text = authCopy.googleHeading,
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.Bold,
                     )
                   }
                   Text(
-                    text = "Ваш профиль Notechat, уникальный ID-user и ключи шифрования ECDH P-256 будут настроены автоматически без лишних каналов и групп.",
+                    text = authCopy.googleDescription,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -447,7 +472,7 @@ fun AuthScreen(
                     } else {
                       Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                       Spacer(modifier = Modifier.width(8.dp))
-                      Text("Продолжить с Google", style = MaterialTheme.typography.labelLarge)
+                      Text(authCopy.googleButton, style = MaterialTheme.typography.labelLarge)
                     }
                   }
                 }
@@ -457,13 +482,13 @@ fun AuthScreen(
                     Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = NovaCyan, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = "Регистрация аккаунта",
+                      text = authCopy.registerHeading,
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.Bold,
                     )
                   }
                   Text(
-                    text = "Создайте логин и пароль — аккаунт активируется сразу без привязки Google. Почту Google можно привязать позже в Профиле или Настройках.",
+                    text = authCopy.registerDescription,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -473,7 +498,7 @@ fun AuthScreen(
                       regLogin = it.take(48)
                       errorMessage = null
                     },
-                    label = { Text("Логин (мин. 3 символа)") },
+                    label = { Text(authCopy.loginLabel) },
                     singleLine = true,
                     modifier = Modifier
                       .fillMaxWidth()
@@ -485,7 +510,7 @@ fun AuthScreen(
                       regPassword = it.take(64)
                       errorMessage = null
                     },
-                    label = { Text("Пароль (мин. 4 символа)") },
+                    label = { Text(authCopy.passwordMinLabel) },
                     singleLine = true,
                     visualTransformation = if (showRegPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -507,7 +532,7 @@ fun AuthScreen(
                       regPasswordRepeat = it.take(64)
                       errorMessage = null
                     },
-                    label = { Text("Повтор пароля") },
+                    label = { Text(authCopy.repeatPasswordLabel) },
                     singleLine = true,
                     visualTransformation = if (showRegPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -556,7 +581,7 @@ fun AuthScreen(
                         strokeWidth = 2.dp,
                       )
                     } else {
-                      Text("Зарегистрировать аккаунт", style = MaterialTheme.typography.labelLarge)
+                      Text(authCopy.registerButton, style = MaterialTheme.typography.labelLarge)
                     }
                   }
                 }
@@ -566,13 +591,13 @@ fun AuthScreen(
                     Icon(Icons.Filled.Badge, contentDescription = null, tint = NovaCyan, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = "Через ID-user",
+                      text = authCopy.idHeading,
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.Bold,
                     )
                   }
                   Text(
-                    text = "Введите ваш Notechat ID (например ID-1234567) или логин и пароль, сохранённые при регистрации.",
+                    text = authCopy.idDescription,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -582,8 +607,8 @@ fun AuthScreen(
                       idOrLoginInput = it.take(48)
                       errorMessage = null
                     },
-                    label = { Text("ID-user или логин") },
-                    placeholder = { Text("ID-1234567 или ваш логин") },
+                    label = { Text(authCopy.idInputLabel) },
+                    placeholder = { Text(authCopy.idInputPlaceholder) },
                     singleLine = true,
                     modifier = Modifier
                       .fillMaxWidth()
@@ -595,7 +620,7 @@ fun AuthScreen(
                       idPasswordInput = it.take(64)
                       errorMessage = null
                     },
-                    label = { Text("Пароль") },
+                    label = { Text(authCopy.passwordLabel) },
                     singleLine = true,
                     visualTransformation = if (showIdPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -663,7 +688,7 @@ fun AuthScreen(
                     } else {
                       Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                       Spacer(modifier = Modifier.width(8.dp))
-                      Text("Войти через ID-user", style = MaterialTheme.typography.labelLarge)
+                      Text(authCopy.idSignInButton, style = MaterialTheme.typography.labelLarge)
                     }
                   }
                 }
@@ -698,7 +723,7 @@ fun AuthScreen(
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
-                text = "Аккаунты на этом устройстве (${deviceAccounts.size})",
+                text = "${authCopy.savedAccountsTitlePrefix} (${deviceAccounts.size})",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
@@ -802,9 +827,9 @@ fun AuthScreen(
           Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = if (privacyPolicyAccepted) {
-              "Политика конфиденциальности и персонализации ✓"
+              "${authCopy.privacyPolicyLabel} ✓"
             } else {
-              "Политика конфиденциальности и персонализации"
+              authCopy.privacyPolicyLabel
             },
             style = MaterialTheme.typography.labelMedium,
             textAlign = TextAlign.Center,
@@ -812,6 +837,20 @@ fun AuthScreen(
         }
         Spacer(modifier = Modifier.height(8.dp))
       }
+  }
+
+  if (showLanguageSheet) {
+    NovaLanguagePickerBottomSheet(
+      title = authCopy.languagePickerTitle,
+      subtitle = "Выбранный язык сохранится для входа, перевода сообщений и расшифровки голоса",
+      selectedLanguage = selectedLanguage,
+      onSelectLanguage = { lang ->
+        scope.launch {
+          preferences.setAppLanguage(lang, syncTranslationAndVoice = true)
+        }
+      },
+      onDismiss = { showLanguageSheet = false },
+    )
   }
 
   if (showPrivacyPolicySheet) {

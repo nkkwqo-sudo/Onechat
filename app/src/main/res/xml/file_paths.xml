@@ -6,4 +6,5 @@
     <cache-path name="qr_share" path="qr_share/" />
     <cache-path name="app_updates" path="updates/" />
     <cache-path name="sticker_web" path="sticker_web/" />
+    <cache-path name="sticker_zips" path="sticker_zips/" />
 </paths>

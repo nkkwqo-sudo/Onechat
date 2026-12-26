@@ -65,35 +65,109 @@ val CaveatFamily = FontFamily(
   Font(R.font.caveat, FontWeight.Bold),
 )
 
+val InterFamily = FontFamily(
+  Font(R.font.inter, FontWeight.Normal),
+  Font(R.font.inter, FontWeight.Medium),
+  Font(R.font.inter, FontWeight.SemiBold),
+  Font(R.font.inter, FontWeight.Bold),
+)
+
+val ManropeFamily = FontFamily(
+  Font(R.font.manrope, FontWeight.Normal),
+  Font(R.font.manrope, FontWeight.Medium),
+  Font(R.font.manrope, FontWeight.SemiBold),
+  Font(R.font.manrope, FontWeight.Bold),
+)
+
+val NunitoFamily = FontFamily(
+  Font(R.font.nunito, FontWeight.Normal),
+  Font(R.font.nunito, FontWeight.Medium),
+  Font(R.font.nunito, FontWeight.SemiBold),
+  Font(R.font.nunito, FontWeight.Bold),
+)
+
+val RobotoSlabFamily = FontFamily(
+  Font(R.font.roboto_slab, FontWeight.Normal),
+  Font(R.font.roboto_slab, FontWeight.Medium),
+  Font(R.font.roboto_slab, FontWeight.SemiBold),
+  Font(R.font.roboto_slab, FontWeight.Bold),
+)
+
+val LoraFamily = FontFamily(
+  Font(R.font.lora, FontWeight.Normal),
+  Font(R.font.lora, FontWeight.Medium),
+  Font(R.font.lora, FontWeight.SemiBold),
+  Font(R.font.lora, FontWeight.Bold),
+)
+
+val FiraCodeFamily = FontFamily(
+  Font(R.font.fira_code, FontWeight.Normal),
+  Font(R.font.fira_code, FontWeight.Medium),
+  Font(R.font.fira_code, FontWeight.SemiBold),
+  Font(R.font.fira_code, FontWeight.Bold),
+)
+
+val OswaldFamily = FontFamily(
+  Font(R.font.oswald, FontWeight.Normal),
+  Font(R.font.oswald, FontWeight.Medium),
+  Font(R.font.oswald, FontWeight.SemiBold),
+  Font(R.font.oswald, FontWeight.Bold),
+)
+
+val BadScriptFamily = FontFamily(
+  Font(R.font.bad_script, FontWeight.Normal),
+  Font(R.font.bad_script, FontWeight.Medium),
+)
+
 fun novaDisplayFontFamilyFor(appFont: NovaAppFont): FontFamily = when (appFont) {
   NovaAppFont.DEFAULT -> SpaceGroteskFamily
+  NovaAppFont.SYSTEM -> FontFamily.Default
+  NovaAppFont.MONO -> FontFamily.Monospace
+  NovaAppFont.SERIF -> FontFamily.Serif
+  NovaAppFont.INTER -> InterFamily
+  NovaAppFont.MANROPE -> ManropeFamily
+  NovaAppFont.NUNITO -> NunitoFamily
   NovaAppFont.RUBIK -> RubikFamily
   NovaAppFont.MONTSERRAT -> MontserratFamily
   NovaAppFont.COMFORTAA -> ComfortaaFamily
+  NovaAppFont.ROBOTO_SLAB -> RobotoSlabFamily
+  NovaAppFont.LORA -> LoraFamily
   NovaAppFont.PLAYFAIR -> PlayfairDisplayFamily
+  NovaAppFont.FIRA_CODE -> FiraCodeFamily
+  NovaAppFont.OSWALD -> OswaldFamily
   NovaAppFont.CAVEAT -> CaveatFamily
-  NovaAppFont.MONO -> JetBrainsMonoFamily
+  NovaAppFont.BAD_SCRIPT -> BadScriptFamily
 }
 
 fun novaBodyFontFamilyFor(appFont: NovaAppFont): FontFamily = when (appFont) {
   NovaAppFont.DEFAULT -> PlusJakartaSansFamily
+  NovaAppFont.SYSTEM -> FontFamily.Default
+  NovaAppFont.MONO -> FontFamily.Monospace
+  NovaAppFont.SERIF -> FontFamily.Serif
+  NovaAppFont.INTER -> InterFamily
+  NovaAppFont.MANROPE -> ManropeFamily
+  NovaAppFont.NUNITO -> NunitoFamily
   NovaAppFont.RUBIK -> RubikFamily
   NovaAppFont.MONTSERRAT -> MontserratFamily
   NovaAppFont.COMFORTAA -> ComfortaaFamily
+  NovaAppFont.ROBOTO_SLAB -> RobotoSlabFamily
+  NovaAppFont.LORA -> LoraFamily
   NovaAppFont.PLAYFAIR -> PlayfairDisplayFamily
+  NovaAppFont.FIRA_CODE -> FiraCodeFamily
+  NovaAppFont.OSWALD -> OswaldFamily
   NovaAppFont.CAVEAT -> CaveatFamily
-  NovaAppFont.MONO -> JetBrainsMonoFamily
+  NovaAppFont.BAD_SCRIPT -> BadScriptFamily
 }
 
 fun buildNovaTypography(appFont: NovaAppFont = NovaAppFont.DEFAULT): Typography {
   val displayFamily = novaDisplayFontFamilyFor(appFont)
   val bodyFamily = novaBodyFontFamilyFor(appFont)
   val boostFloat = when (appFont) {
-    NovaAppFont.CAVEAT -> 2f
-    NovaAppFont.MONO -> -0.5f
+    NovaAppFont.CAVEAT, NovaAppFont.BAD_SCRIPT -> 1.5f
+    NovaAppFont.MONO, NovaAppFont.FIRA_CODE -> -0.5f
     else -> 0f
   }
-  val smallBoostFloat = if (appFont == NovaAppFont.CAVEAT) 1f else 0f
+  val smallBoostFloat = if (appFont == NovaAppFont.CAVEAT || appFont == NovaAppFont.BAD_SCRIPT) 1f else 0f
   return Typography(
     displaySmall = TextStyle(
       fontFamily = displayFamily,

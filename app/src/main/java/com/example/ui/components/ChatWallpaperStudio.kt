@@ -388,31 +388,37 @@ fun ChatWallpaperBackgroundLayer(
         } else {
           Color(bgColors.first)
         }
-        val endColor = if (wallpaperRaw == ChatWallpaperTheme.DEFAULT.name) {
-          if (effectiveBgIsDark) ChatCanvasDarkBottom else ChatCanvasLightBottom
+        if (detailLevel <= 0) {
+          drawRect(color = startColor)
         } else {
-          Color(bgColors.second)
-        }
-        val brush = buildDirectionalWallpaperBrush(
-          startColor = startColor,
-          endColor = endColor,
-          direction = customSpec?.direction ?: 0,
-          widthPx = size.width,
-          heightPx = size.height,
-        )
-        drawRect(brush = brush)
-        val dimAlpha = (dimPercent.coerceIn(0, 75) / 100f) * 0.45f
-        if (dimAlpha > 0.01f && wallpaperRaw != ChatWallpaperTheme.DEFAULT.name) {
-          drawRect(color = Color.Black.copy(alpha = dimAlpha))
+          val endColor = if (wallpaperRaw == ChatWallpaperTheme.DEFAULT.name) {
+            if (effectiveBgIsDark) ChatCanvasDarkBottom else ChatCanvasLightBottom
+          } else {
+            Color(bgColors.second)
+          }
+          val brush = buildDirectionalWallpaperBrush(
+            startColor = startColor,
+            endColor = endColor,
+            direction = customSpec?.direction ?: 0,
+            widthPx = size.width,
+            heightPx = size.height,
+          )
+          drawRect(brush = brush)
+          val dimAlpha = (dimPercent.coerceIn(0, 75) / 100f) * 0.45f
+          if (dimAlpha > 0.01f && wallpaperRaw != ChatWallpaperTheme.DEFAULT.name) {
+            drawRect(color = Color.Black.copy(alpha = dimAlpha))
+          }
         }
       }
-      drawChatWallpaperPattern(
-        pattern = pattern,
-        baseColor = patternBaseColor,
-        opacityPercent = patternOpacity,
-        isDarkTheme = effectiveBgIsDark,
-        detailLevel = detailLevel,
-      )
+      if (detailLevel > 0) {
+        drawChatWallpaperPattern(
+          pattern = pattern,
+          baseColor = patternBaseColor,
+          opacityPercent = patternOpacity,
+          isDarkTheme = effectiveBgIsDark,
+          detailLevel = detailLevel,
+        )
+      }
     }
   }
 }

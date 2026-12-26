@@ -461,6 +461,10 @@ class NovaStickersAndGesturesTest {
     assertTrue(html.contains("id=\"glassBlurSlider\""))
     assertTrue(html.contains("id=\"ecoModeToggle\""))
     assertTrue(html.contains("id=\"studioSettingsPanel\""))
+    assertTrue(html.contains("id=\"cardFavorites\""))
+    assertTrue(html.contains("id=\"favoritesStrip\""))
+    assertTrue(html.contains("data-tab=\"favorites\""))
+    assertTrue(html.contains("NovaAndroidStickers"))
     assertTrue(html.contains("--glass-blur"))
     assertTrue(html.contains("body.eco-mode"))
     assertFalse(html.contains("innerHTML"))
@@ -469,6 +473,7 @@ class NovaStickersAndGesturesTest {
   @Test
   fun consoleHeaderGlassBlurSliderAndEcoModeWork() {
     var blurValue = 18f
+    var selectedNeon = com.example.ui.components.NovaGlassNeonColor.ADAPTIVE
     val ecoConfig = com.example.performance.NovaPerfConfig(
       activeMode = com.example.performance.NovaPerfMode.ECO,
       detectedTier = com.example.performance.SocTier.ENTRY,
@@ -497,6 +502,8 @@ class NovaStickersAndGesturesTest {
             onSelectCategory = {},
             glassBlurIntensityDp = blurValue,
             onSetGlassBlurIntensityDp = { blurValue = it },
+            glassNeonColor = selectedNeon,
+            onSetGlassNeonColor = { selectedNeon = it },
           )
         }
       }
@@ -505,6 +512,9 @@ class NovaStickersAndGesturesTest {
     composeRule.onNodeWithTag("console_glass_blur_slider").assertIsDisplayed()
     composeRule.onNodeWithTag("console_glass_blur_value").assertIsDisplayed()
     composeRule.onNodeWithText("18 px").assertIsDisplayed()
+    composeRule.onNodeWithTag("console_glass_neon_picker").assertIsDisplayed()
+    composeRule.onNodeWithTag("console_glass_neon_CYBER_CYAN").performClick()
+    assertEquals(com.example.ui.components.NovaGlassNeonColor.CYBER_CYAN, selectedNeon)
   }
 
   @Test
@@ -537,5 +547,137 @@ class NovaStickersAndGesturesTest {
 
     composeRule.onNodeWithText("Выкл (Эко)").assertIsDisplayed()
     composeRule.onNodeWithText("Отключено в режиме «Эко» для плавной работы на слабых телефонах.").assertIsDisplayed()
+  }
+
+  @Test
+  fun favoriteStickersQuickAccessTabAndPortableCodecWork() {
+    val favSticker = CustomStickerItem(
+      id = "fav_rocket",
+      label = "Ракета",
+      emoji = "🚀",
+      startHex = 0xFF06B6D4L,
+      endHex = 0xFF2563EBL,
+    )
+    val encoded = com.example.data.model.encodePortableFavoriteStickersJson(listOf(favSticker))
+    val decoded = com.example.data.model.decodePortableFavoriteStickersJson(encoded)
+    assertEquals(1, decoded.size)
+    assertEquals("fav_rocket", decoded.first().id)
+    assertEquals("Ракета", decoded.first().label)
+
+    var sentSticker: CustomStickerItem? = null
+    var toggledSticker: CustomStickerItem? = null
+
+    composeRule.setContent {
+      NovaTheme {
+        com.example.ui.components.StickerPickerSheetContent(
+          favoriteCustomStickers = listOf(favSticker),
+          onToggleFavoriteCustomSticker = { toggledSticker = it },
+          onStickerSelected = {},
+          onCustomStickerSelected = { sentSticker = it },
+        )
+      }
+    }
+
+    composeRule.onNodeWithTag("picker_sticker_pack_favorites").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("favorite_sticker_item_fav_rocket").assertIsDisplayed().performClick()
+    assertEquals("fav_rocket", sentSticker?.id)
+
+    composeRule.onNodeWithTag("picker_favorite_item_star_fav_rocket").performClick()
+    assertEquals("fav_rocket", toggledSticker?.id)
+  }
+
+  @Test
+  fun stickerStudioHtmlIncludesCategoryTagsAndLiveSearch() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+    val html = context.assets.open("sticker_studio/index.html").bufferedReader().use { it.readText() }
+    assertTrue(html.contains("id=\"packCategoryPicker\""))
+    assertTrue(html.contains("id=\"packsCategoryFilter\""))
+    assertTrue(html.contains("id=\"favoritesSearchInput\""))
+    assertTrue(html.contains("id=\"favoritesSearchClear\""))
+    assertTrue(html.contains("id=\"packsSearchInput\""))
+    assertTrue(html.contains("id=\"packsSearchClear\""))
+    assertTrue(html.contains("PACK_CATEGORIES"))
+    assertTrue(html.contains("matchesStickerQuery"))
+    assertTrue(html.contains("normalizePackCategory"))
+    assertFalse(html.contains("innerHTML"))
+  }
+
+  @Test
+  fun consoleStickerSectionCategoryTagsAndLiveSearchFilterWork() {
+    val packMemes = CustomStickerPack(
+      id = "pack_memes",
+      title = "Мемный набор",
+      badgeEmoji = "😂",
+      category = "Мемы",
+      stickers = listOf(
+        CustomStickerItem(id = "s_lol", label = "Смешно", emoji = "😂"),
+      ),
+    )
+    val packAnimals = CustomStickerPack(
+      id = "pack_animals",
+      title = "Пушистые",
+      badgeEmoji = "🐱",
+      category = "Животные",
+      stickers = listOf(
+        CustomStickerItem(id = "s_cat", label = "Котик", emoji = "🐱"),
+      ),
+    )
+
+    val portableJson = com.example.ui.components.encodePortableStickerPackJson(packMemes)
+    val decoded = com.example.ui.components.decodePortableStickerPackJson(portableJson).getOrNull()
+    assertEquals("Мемы", decoded?.category)
+
+    var createdCategory = ""
+    composeRule.setContent {
+      NovaTheme {
+        androidx.compose.foundation.lazy.LazyColumn {
+          item {
+            com.example.ui.components.ConsoleStickerPackManagerSection(
+              customStickerPacks = listOf(packMemes, packAnimals),
+              availableChats = emptyList(),
+              isUploadingStickerImage = false,
+              onCreateCustomPack = { _, _, _ -> },
+              onCreateCustomPackWithCategory = { _, _, category, _ ->
+                createdCategory = category
+              },
+              onUploadStickerImageForNewPack = { _, _ -> },
+              onAddStickerFromPhotoToPack = { _, _, _ -> },
+              onDeleteCustomPack = {},
+              onShareStickerPackToChat = { _, _ -> },
+              onImportCustomPack = {},
+              favoriteStickers = listOf(
+                CustomStickerItem(id = "fav_1", label = "Котик", emoji = "🐱"),
+                CustomStickerItem(id = "fav_2", label = "Ракета", emoji = "🚀"),
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    // Category tag selector in creator
+    composeRule.onNodeWithTag("console_pack_category_chip_Реакции").performScrollTo().assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("console_sticker_pack_title_input").performScrollTo().performTextInput("Новые реакции")
+    composeRule.onNodeWithTag("console_sticker_add_emoji_button").performScrollTo().performClick()
+    composeRule.onNodeWithTag("console_sticker_save_pack_button").performScrollTo().performClick()
+    assertEquals("Реакции", createdCategory)
+
+    // Live search in Favorites filters down to matching label/emoji
+    composeRule.onNodeWithTag("console_favorites_search_input").performScrollTo().assertIsDisplayed().performTextInput("Ракета")
+    composeRule.onNodeWithTag("console_favorite_stickers_strip").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("console_fav_strip_star_fav_2").assertIsDisplayed()
+    composeRule.onNodeWithTag("console_fav_strip_star_fav_1").assertDoesNotExist()
+
+    // Live search & category filter in Packs
+    composeRule.onNodeWithTag("console_packs_filter_row").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("console_packs_filter_Животные").performScrollTo().assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("console_pack_card_pack_animals").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("console_pack_card_pack_memes").assertDoesNotExist()
+
+    composeRule.onNodeWithTag("console_packs_filter_row").performScrollTo()
+    composeRule.onNodeWithTag("console_packs_filter_Все").performScrollTo().performClick()
+    composeRule.onNodeWithTag("console_packs_search_input").performScrollTo().performTextInput("Кот")
+    composeRule.onNodeWithTag("console_pack_card_pack_animals").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("console_pack_card_pack_memes").assertDoesNotExist()
   }
 }

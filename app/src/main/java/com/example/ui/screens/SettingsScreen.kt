@@ -1,18 +1,19 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,68 +26,56 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsPaused
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -96,7 +85,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +103,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -128,74 +118,58 @@ import com.example.data.model.ChatBubbleShapeStyle
 import com.example.data.model.ChatFontScale
 import com.example.data.model.ChatNotificationAlertProfile
 import com.example.data.model.ChatRoom
-import com.example.data.model.ChatType
 import com.example.data.model.ChatWallpaperPattern
-import com.example.data.model.ChatWallpaperResolver
 import com.example.data.model.ChatWallpaperTheme
 import com.example.data.model.CloudBackupUiState
 import com.example.data.model.DecryptedMessage
+import com.example.data.model.LocalNovaStrings
 import com.example.data.model.MessengerAccentPalette
-import com.example.data.model.NotificationAlertTone
 import com.example.data.model.NovaAppFont
-import com.example.data.model.NovaSelfDestructFormatter
+import com.example.data.model.NovaAppLanguage
+import com.example.data.model.NovaUiStrings
 import com.example.data.model.PrivacyAudience
-import com.example.data.model.QUICK_REACTIONS
 import com.example.data.model.ThemeMode
-import com.example.data.model.VibrationPatternPreset
 import com.example.data.remote.AppUpdateDownloadState
 import com.example.data.remote.NovaNotifications
 import com.example.performance.NovaOptimizationReport
 import com.example.performance.NovaPerfConfig
 import com.example.performance.NovaPerfMode
-import com.example.security.BiometricCapability
 import com.example.security.NovaBiometricManager
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.FilterChipDefaults
 import com.example.ui.components.ChatWallpaperStudioSection
 import com.example.ui.components.NovaGlassCard
 import com.example.ui.components.NovaGlassIconBadge
-import com.example.ui.components.NovaGlassStatusPill
-import com.example.ui.components.novaAngledGradientBrush
-import com.example.ui.components.novaBubbleSurfaceShape
-import com.example.ui.components.novaBubbleTailDecoration
+import com.example.ui.components.NovaLanguagePickerBottomSheet
+import com.example.ui.components.NovaLanguageSelectorPill
+import com.example.ui.components.SettingsSecureExportCard
+import com.example.ui.components.SettingsStorageEntryCard
+import com.example.ui.components.SettingsStorageHelper
+import com.example.ui.components.SettingsStorageManagerScreen
+import com.example.ui.components.StorageCleanScope
+import com.example.ui.components.StorageInspectionReport
 import com.example.ui.components.novaGlassAmbientBackground
 import com.example.ui.theme.NovaCyan
-import com.example.ui.theme.NovaMotion
-import com.example.ui.theme.NovaTheme
 import com.example.ui.theme.novaBodyFontFamilyFor
 import com.example.ui.theme.novaDisplayFontFamilyFor
-import com.example.ui.theme.staggeredReveal
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-private enum class SettingsCategory(val labelRu: String) {
-  ALL("Все"),
-  APPEARANCE("Вид"),
-  CHATS("Чаты"),
-  PRIVACY("Приватность"),
-  ACCOUNT("Аккаунт"),
-}
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   settings: NovaSettingsState,
-  @Suppress("UNUSED_PARAMETER") perfConfig: NovaPerfConfig? = null,
+  perfConfig: NovaPerfConfig? = null,
   @Suppress("UNUSED_PARAMETER") effectiveAppMode: AppMode = AppMode.STANDARD,
   @Suppress("UNUSED_PARAMETER") isPasswordVerified: Boolean = false,
   @Suppress("UNUSED_PARAMETER") onSwitchAppMode: (AppMode) -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onOpenPasswordVerification: () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onResetPasswordVerification: () -> Unit = {},
   onSetThemeMode: (ThemeMode) -> Unit,
-  @Suppress("UNUSED_PARAMETER") onSetPerfMode: (NovaPerfMode) -> Unit = {},
+  onSetPerfMode: (NovaPerfMode) -> Unit = {},
   onSetNotificationsEnabled: (Boolean) -> Unit,
   onSetMessageSoundsEnabled: (Boolean) -> Unit = {},
-  @Suppress("UNUSED_PARAMETER") onTestMessageSound: () -> Unit = {},
+  onTestMessageSound: () -> Unit = {},
   onSetCompactMessages: (Boolean) -> Unit,
   onSetPasscode: (String) -> Unit,
   onDisablePasscode: () -> Unit,
@@ -206,25 +180,25 @@ fun SettingsScreen(
   onSignOut: () -> Unit,
   isDeletingAccount: Boolean = false,
   onDeleteAccount: () -> Unit = {},
-  currentUserId: String = "",
+  @Suppress("UNUSED_PARAMETER") currentUserId: String = "",
   currentGoogleEmail: String = "",
   isGoogleEmailBound: Boolean = true,
-  onBindGoogleEmail: (String) -> Unit = {},
-  onPrepareGoogleLink: suspend () -> Unit = {},
-  onCancelGoogleLink: suspend () -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onBindGoogleEmail: (String) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onPrepareGoogleLink: suspend () -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onCancelGoogleLink: suspend () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onSetEncryptMessagesEnabled: (Boolean) -> Unit = {},
-  onSetLockTimeoutSeconds: (Int) -> Unit = {},
-  onSetVibrateEnabled: (Boolean) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetLockTimeoutSeconds: (Int) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetVibrateEnabled: (Boolean) -> Unit = {},
   onSetHideNotificationPreview: (Boolean) -> Unit = {},
   onSetMessageFontScale: (Float) -> Unit = {},
   onSetSendByEnter: (Boolean) -> Unit = {},
   onSetReadReceiptsEnabled: (Boolean) -> Unit = {},
   onSetTypingIndicatorsEnabled: (Boolean) -> Unit = {},
-  onSetAllowIncomingCalls: (Boolean) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetAllowIncomingCalls: (Boolean) -> Unit = {},
   onSetAutoCacheMedia: (Boolean) -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onClearCache: () -> Unit = {},
-  onSetLastSeenVisibility: (PrivacyAudience) -> Unit = {},
-  onSetGroupInvitePolicy: (PrivacyAudience) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetLastSeenVisibility: (PrivacyAudience) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetGroupInvitePolicy: (PrivacyAudience) -> Unit = {},
   onOpenStickerManager: () -> Unit = {},
   onSetQuickReactionEmoji: (String) -> Unit = {},
   onSetDefaultWallpaperTheme: (ChatWallpaperTheme) -> Unit = {},
@@ -239,14 +213,15 @@ fun SettingsScreen(
   onSetDefaultWallpaperPattern: (ChatWallpaperPattern) -> Unit = {},
   onSetDefaultBubbleAccent: (ChatBubbleAccent) -> Unit = {},
   onSetDefaultBubbleShape: (ChatBubbleShapeStyle) -> Unit = {},
-  onSetDefaultDirectSelfDestructSec: (Int) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetDefaultDirectSelfDestructSec: (Int) -> Unit = {},
   onResetAppearanceDefaults: () -> Unit = {},
+  onSetUiAnimationsEnabled: (Boolean) -> Unit = {},
   onSetAnimatedAvatarsEnabled: (Boolean) -> Unit = {},
   onSetAutoPlayGifs: (Boolean) -> Unit = {},
   onSetHapticFeedbackEnabled: (Boolean) -> Unit = {},
   onSetShowTimestampsSeconds: (Boolean) -> Unit = {},
   onSetLinkPreviewsEnabled: (Boolean) -> Unit = {},
-  onEnableEveryonePermissions: () -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onEnableEveryonePermissions: () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") availableAppUpdate: AppUpdateInfo? = null,
   @Suppress("UNUSED_PARAMETER") isCheckingForUpdates: Boolean = false,
   @Suppress("UNUSED_PARAMETER") lastUpdateCheckError: String? = null,
@@ -262,33 +237,50 @@ fun SettingsScreen(
   onCreateCloudBackup: (String) -> Unit = {},
   onRestoreCloudBackup: (String) -> Unit = {},
   onDeleteCloudBackup: () -> Unit = {},
-  onRefreshCloudBackupMetadata: () -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onRefreshCloudBackupMetadata: () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onClearSearchHistory: () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onSmartClearCache: (Boolean) -> Unit = {},
   onSetDefaultBubbleCornerRadiusDp: (Int) -> Unit = {},
   onSetDefaultBubbleTailStyle: (BubbleTailStyle) -> Unit = {},
-  onSetDefaultBubbleGradientAngleDeg: (Int) -> Unit = {},
-  @Suppress("UNUSED_PARAMETER") lastOptimizationReport: NovaOptimizationReport? = null,
-  @Suppress("UNUSED_PARAMETER") onRunDeepOptimization: () -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetDefaultBubbleGradientAngleDeg: (Int) -> Unit = {},
+  lastOptimizationReport: NovaOptimizationReport? = null,
+  onRunDeepOptimization: () -> Unit = {},
   onSetSecretChatScreenProtection: (Boolean) -> Unit = {},
   chatsList: List<ChatRoom> = emptyList(),
-  chatAlertProfiles: Map<String, ChatNotificationAlertProfile> = emptyMap(),
-  onSetChatAlertProfile: (ChatNotificationAlertProfile) -> Unit = {},
-  onResetChatAlertProfile: (String) -> Unit = {},
-  onPreviewChatAlertProfile: (ChatNotificationAlertProfile) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") chatAlertProfiles: Map<String, ChatNotificationAlertProfile> = emptyMap(),
+  @Suppress("UNUSED_PARAMETER") onSetChatAlertProfile: (ChatNotificationAlertProfile) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onResetChatAlertProfile: (String) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onPreviewChatAlertProfile: (ChatNotificationAlertProfile) -> Unit = {},
   onSetDndEnabled: (Boolean) -> Unit = {},
-  onSetQuietHoursEnabled: (Boolean) -> Unit = {},
+  @Suppress("UNUSED_PARAMETER") onSetQuietHoursEnabled: (Boolean) -> Unit = {},
   onOpenNotificationCalibration: (() -> Unit)? = null,
-  @Suppress("UNUSED_PARAMETER") analyticsMessagesByChat: Map<String, List<DecryptedMessage>> = emptyMap(),
-  peerDisplayNames: Map<String, String> = emptyMap(),
+  analyticsMessagesByChat: Map<String, List<DecryptedMessage>> = emptyMap(),
+  @Suppress("UNUSED_PARAMETER") peerDisplayNames: Map<String, String> = emptyMap(),
+  onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
+  onSetConsolePassword: (String) -> Unit = {},
+  onVerifyConsolePassword: (String) -> Boolean = { false },
   onOpenConsole: (() -> Unit)? = null,
+  onSetAppLanguage: (NovaAppLanguage) -> Unit = {},
+  onSetTranslationLanguage: (NovaAppLanguage) -> Unit = {},
+  onSetVoiceTranscriptionLanguage: (NovaAppLanguage) -> Unit = {},
+  onSetAutoTranslateIncomingMessages: (Boolean) -> Unit = {},
+  onSetLiteResourceMode: (Boolean) -> Unit = {},
+  onSetShowStoriesStrip: (Boolean) -> Unit = {},
+  onSetShowGamesTab: (Boolean) -> Unit = {},
+  onSetShowMusicPlayerFeature: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val uiStrings = LocalNovaStrings.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val credentialManager = remember { CredentialManager.create(context) }
-  var isBindingGoogle by remember(currentUserId) { mutableStateOf(false) }
-  var bindGoogleError by remember(currentUserId) { mutableStateOf<String?>(null) }
+  @Suppress("UNUSED_VARIABLE")
+  val unusedCreds = remember { CredentialManager.create(context) }
+
+  var showStorageManager by remember { mutableStateOf(false) }
+  var storageReport by remember { mutableStateOf(StorageInspectionReport()) }
+  var isStorageBusy by remember { mutableStateOf(false) }
+  var storageStatusMessage by remember { mutableStateOf<String?>(null) }
+
   var hasNotifPerm by remember { mutableStateOf(NovaNotifications.hasNotificationPermission(context)) }
   var systemNotificationsActive by remember {
     mutableStateOf(NovaNotifications.areSystemNotificationsEnabled(context))
@@ -304,16 +296,30 @@ fun SettingsScreen(
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
-  var biometricCapability by remember { mutableStateOf(NovaBiometricManager.checkCapability(context)) }
-  var biometricErrorMessage by remember { mutableStateOf<String?>(null) }
+
+  val biometricCapability = remember(context) { NovaBiometricManager.checkCapability(context) }
+  var searchQuery by remember { mutableStateOf("") }
   var showPinDialog by remember { mutableStateOf(false) }
+  var showConsolePasswordDialog by remember { mutableStateOf(false) }
   var showDeleteAccountDialog by remember { mutableStateOf(false) }
   var cloudBackupPassphraseMode by remember { mutableStateOf<String?>(null) }
   var cloudBackupPassphraseInput by remember { mutableStateOf("") }
-  var searchQuery by remember { mutableStateOf("") }
-  var selectedCategory by remember { mutableStateOf(SettingsCategory.ALL) }
   val listState = rememberLazyListState()
-  val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+
+  val rescanStorage: () -> Unit = remember(context, scope) {
+    {
+      isStorageBusy = true
+      scope.launch {
+        val next = withContext(Dispatchers.IO) { SettingsStorageHelper.inspectAppStorage(context) }
+        storageReport = next
+        isStorageBusy = false
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    rescanStorage()
+  }
 
   val matchesQuery: (String) -> Boolean = remember(searchQuery) {
     { keywords ->
@@ -321,558 +327,154 @@ fun SettingsScreen(
       q.isEmpty() || keywords.contains(q, ignoreCase = true)
     }
   }
-  val hasSearch = searchQuery.isNotBlank()
-  fun inCat(vararg cats: SettingsCategory): Boolean =
-    hasSearch || selectedCategory == SettingsCategory.ALL || selectedCategory in cats
 
-  val notifPermLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission(),
-  ) { granted ->
-    hasNotifPerm = granted
-    systemNotificationsActive = NovaNotifications.areSystemNotificationsEnabled(context)
-    if (granted) onSetNotificationsEnabled(true)
-  }
+  var showWallpaperStudio by remember { mutableStateOf(false) }
+  var showBubbleStyleStudio by remember { mutableStateOf(false) }
+  var activeLanguagePickerTarget by remember { mutableStateOf<String?>(null) }
+  val isDarkTheme = MaterialTheme.colorScheme.background.red < 0.2f
 
-  val showGoogle = inCat(SettingsCategory.ACCOUNT) && matchesQuery("google почта аккаунт облако синхронизация")
-  val showAppearance = inCat(SettingsCategory.APPEARANCE) && matchesQuery("тема оформление компактный размер шрифт текст стикеры обои фон сетка узор анимация аватары акцент градиент пузыри углы форма сброс")
-  val showChatInput = inCat(SettingsCategory.CHATS) && matchesQuery("чаты ввод enter отправка медиа автокэширование реакция gif гифки автовоспроизведение вибрация отклик секунды время ссылки предпросмотр таймер автоудаление самоуничтожение личные")
-  val showPrivacySection = inCat(SettingsCategory.PRIVACY) && matchesQuery("конфиденциальность видимость был в сети статус группы приглашения кто видит")
-  val showPrivacyCalls = inCat(SettingsCategory.PRIVACY) && matchesQuery("приватность прочтение галочки печатает звонки скрывать текст")
-  val showSecurity = inCat(SettingsCategory.PRIVACY) && matchesQuery("безопасность код пароль pin биометрия отпечаток автоблокировка защита экрана")
-  val showNotifications = inCat(SettingsCategory.CHATS) && matchesQuery("уведомления звук вибрация тихие часы dnd калибровка тон рингтон мелодия группа чат")
-  val showCloudBackup = inCat(SettingsCategory.ACCOUNT, SettingsCategory.PRIVACY) && matchesQuery("бэкап backup резерв облако storage восстановить копия")
-  val showAccountActions = inCat(SettingsCategory.ACCOUNT) && matchesQuery("выйти удалить аккаунт")
-  val hasAnyMatch = showGoogle || showAppearance ||
-    showChatInput || showPrivacySection || showPrivacyCalls || showSecurity ||
-    showNotifications || showCloudBackup || showAccountActions
+  val showLiteFeatures = matchesQuery("оптимизация экономия озу батарея лёгкий ультра слабые устройство процессор отключить лишнее истории игры музыка эффекты стекло анимации gif кэш ссылки компактный perf lite performance eco ultra weak ram modules ${uiStrings.liteFeaturesTitle} ${uiStrings.liteModeTitle}")
+  val showTypography = matchesQuery("шрифт шрифты размер кегль текст системный моноширинный засечки inter nunito manrope lora fira oswald font family size scale typography ${uiStrings.typographyTitle}")
+  val showAppearance = matchesQuery("тема оформление светлая тёмная компактный анимации стикеры жидкое стекло glass обои фон градиент паттерн акцент палитра пузырь аватар хвостик wallpaper pattern bubble accent ${uiStrings.appearanceTitle}")
+  val showLanguages = matchesQuery("язык языки перевод переводчик голос расшифровка русский английский японский корейский французский испанский арабский португальский итальянский немецкий китайский турецкий language translate ${uiStrings.languagesTitle}")
+  val showChatsAndNotifs = matchesQuery("чаты уведомления enter gif звук не беспокоить dnd калибровка реакция печатает секунды ссылки кэш вибрация ${uiStrings.chatsAndNotifsTitle}")
+  val showPrivacyAndSecurity = matchesQuery("приватность безопасность прочтение скрывать текст экран pin код биометрия отпечаток ${uiStrings.privacySecurityTitle}")
+  val showStorage = matchesQuery("память хранилище кэш вложения стикеры ключи e2ee очистить оптимизация ускорить ${uiStrings.optimizeCardTitle}")
+  val showBackup = matchesQuery("бэкап backup резерв копия облако восстановить экспорт export json ключи переписки ${uiStrings.backupTitle}")
+  val showAccount = matchesQuery("выйти удалить аккаунт ${uiStrings.signOutBtn} ${uiStrings.deleteAccountBtn}")
+  val hasAnyMatch = showLiteFeatures || showTypography || showAppearance || showLanguages || showChatsAndNotifs || showPrivacyAndSecurity || showStorage || showBackup || showAccount
 
-  Scaffold(
-    modifier = modifier.novaGlassAmbientBackground(),
-    containerColor = Color.Transparent,
-    topBar = {
-      TopAppBar(
-        title = {
-          Column {
-            Text("Настройки", fontWeight = FontWeight.Bold)
-            Text(
-              text = "Вид • Чаты • Приватность • Аккаунт",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        },
-        actions = {
-          if (onOpenConsole != null) {
-            IconButton(
-              onClick = onOpenConsole,
-              modifier = Modifier.testTag("settings_open_console_button"),
-            ) {
-              NovaGlassIconBadge(
-                icon = Icons.Filled.Terminal,
-                tint = NovaCyan,
-                size = 34.dp,
-                iconSize = 18.dp,
-                contentDescription = "Открыть консоль и диагностику",
-              )
-            }
-          }
-          AnimatedVisibility(
-            visible = showScrollToTop,
-            enter = NovaMotion.chipBarEnter(),
-            exit = NovaMotion.chipBarExit(),
-          ) {
-            FilledTonalButton(
-              onClick = { scope.launch { listState.animateScrollToItem(0) } },
-              shape = CircleShape,
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier
-                .padding(end = 8.dp)
-                .height(48.dp)
-                .testTag("settings_scroll_to_top_button"),
-            ) {
-              Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Наверх", modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("Наверх")
-            }
-          }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-          scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        ),
-      )
+  AnimatedContent(
+    targetState = showStorageManager,
+    transitionSpec = {
+      if (targetState) {
+        (slideInHorizontally(initialOffsetX = { it / 4 }, animationSpec = tween(220)) + fadeIn(tween(180))) togetherWith
+          (slideOutHorizontally(targetOffsetX = { -it / 8 }, animationSpec = tween(180)) + fadeOut(tween(140)))
+      } else {
+        (slideInHorizontally(initialOffsetX = { -it / 8 }, animationSpec = tween(200)) + fadeIn(tween(160))) togetherWith
+          (slideOutHorizontally(targetOffsetX = { it / 4 }, animationSpec = tween(180)) + fadeOut(tween(140)))
+      }
     },
-  ) { innerPadding ->
-    BoxWithConstraints(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding)
-        .imePadding()
-        .navigationBarsPadding(),
-      contentAlignment = Alignment.TopCenter,
-    ) {
-      val contentMaxWidth = if (maxWidth >= 700.dp) 840.dp else 680.dp
-      val horizontalPad = if (maxWidth >= 600.dp) 20.dp else 14.dp
-      LazyColumn(
-        state = listState,
-        modifier = Modifier
-          .widthIn(max = contentMaxWidth)
-          .fillMaxSize()
-          .testTag("settings_list"),
-        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        // Glass Pill Settings Search Bar
-        item(key = "settings_search_bar", contentType = "settings_search") {
-          OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it.take(64) },
-            placeholder = { Text("Поиск по настройкам (обои, звук, приватность...)") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-              if (searchQuery.isNotEmpty()) {
-                IconButton(
-                  onClick = { searchQuery = "" },
-                  modifier = Modifier.testTag("settings_clear_search_button"),
-                ) {
-                  Icon(Icons.Filled.Close, contentDescription = "Очистить поиск")
-                }
-              }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-              unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-              focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
-              unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-            ),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("settings_search_input"),
-          )
-        }
-
-        // Settings Category Filter Chips
-        item(key = "settings_category_pills") {
-          LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            items(SettingsCategory.entries) { category ->
-              val isSelected = selectedCategory == category
-              FilterChip(
-                selected = isSelected,
-                onClick = { selectedCategory = category },
-                label = {
-                  Text(
-                    text = category.labelRu,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                  )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                  containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                  selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                  selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                  enabled = true,
-                  selected = isSelected,
-                  borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
-                  selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                ),
-                modifier = Modifier.testTag("settings_category_${category.name}"),
-              )
+    label = "settings_subscreen_transition",
+    modifier = modifier.fillMaxSize(),
+  ) { isStorageOpen ->
+    if (isStorageOpen) {
+      SettingsStorageManagerScreen(
+        report = storageReport,
+        isBusy = isStorageBusy,
+        statusMessage = storageStatusMessage,
+        onBack = { showStorageManager = false },
+        onRefresh = {
+          storageStatusMessage = null
+          rescanStorage()
+        },
+        onClearScope = { cleanScope ->
+          isStorageBusy = true
+          scope.launch {
+            val (freed, count, updated) = withContext(Dispatchers.IO) {
+              val (bytes, files) = SettingsStorageHelper.clearAppStorage(context, cleanScope)
+              val rescanned = SettingsStorageHelper.inspectAppStorage(context)
+              Triple(bytes, files, rescanned)
             }
-          }
-        }
-
-        if (!hasAnyMatch) {
-          item(key = "settings_search_empty", contentType = "settings_card") {
-            NovaGlassCard(
-              modifier = Modifier
-                .animateItem()
-                .testTag("settings_search_empty"),
-            ) {
-              Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.Search,
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-                Text("Ничего не найдено", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                  "Попробуйте другой запрос: «обои», «приватность», «уведомления» или «бэкап».",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+            storageReport = updated
+            storageStatusMessage = when {
+              freed > 0L -> "Освобождено ${SettingsStorageHelper.formatBytes(freed)} ($count файл.) — ${cleanScope.labelRu}"
+              cleanScope == StorageCleanScope.ENCRYPTION_KEYS -> "Базы ключей очищены"
+              else -> "Категория «${cleanScope.labelRu}» уже пуста"
             }
+            isStorageBusy = false
           }
-        }
-
-        // Bind Google Account Card ("Привяжите Google почту")
-        if (showGoogle) {
-        item(key = "settings_google_bind", contentType = "settings_card") {
-          NovaGlassCard(
-            containerColor = if (isGoogleEmailBound) null else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.62f),
-            accentBorderColor = if (isGoogleEmailBound) NovaCyan else MaterialTheme.colorScheme.tertiary,
-            highlighted = !isGoogleEmailBound,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(0, selectedCategory)
-              .testTag("settings_google_bind_card"),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                NovaGlassIconBadge(
-                  icon = if (isGoogleEmailBound) Icons.Filled.CheckCircle else Icons.Filled.AccountCircle,
-                  tint = if (isGoogleEmailBound) NovaCyan else MaterialTheme.colorScheme.tertiary,
-                )
-                Text(
-                  text = if (isGoogleEmailBound) "Google почта привязана" else "Привяжите Google почту",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.weight(1f),
-                )
-                if (isGoogleEmailBound) {
-                  NovaGlassStatusPill(text = "Активен", accentColor = NovaCyan)
-                }
-              }
+        },
+        onDeleteFile = { entry ->
+          isStorageBusy = true
+          scope.launch {
+            val (freed, updated) = withContext(Dispatchers.IO) {
+              val bytes = SettingsStorageHelper.deleteSingleFile(entry)
+              val rescanned = SettingsStorageHelper.inspectAppStorage(context)
+              bytes to rescanned
+            }
+            storageReport = updated
+            storageStatusMessage = if (freed > 0L) {
+              "Удалён «${entry.name}» (${SettingsStorageHelper.formatBytes(freed)})"
+            } else {
+              "Не удалось удалить «${entry.name}»"
+            }
+            isStorageBusy = false
+          }
+        },
+      )
+    } else {
+      Scaffold(
+        modifier = Modifier.novaGlassAmbientBackground(),
+        containerColor = Color.Transparent,
+        topBar = {
+          TopAppBar(
+            title = {
               Text(
-                text = if (isGoogleEmailBound) {
-                  "Привязанный аккаунт Google: ${currentGoogleEmail.ifBlank { "Активен" }}"
-                } else {
-                  "Привяжите Google почту для облачной синхронизации чатов, контактов и резервного восстановления."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = uiStrings.settingsTitle,
+                fontWeight = FontWeight.Bold,
               )
-              if (!isGoogleEmailBound) {
-                Button(
-                  onClick = {
-                    val isLocal = currentUserId.startsWith("local_")
-                    val activeEmail = if (isLocal) "" else Firebase.auth.currentUser?.email.orEmpty().ifBlank { currentGoogleEmail }
-                    isBindingGoogle = true
-                    bindGoogleError = null
-                    scope.launch {
-                      onPrepareGoogleLink()
-                      onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                          isBindingGoogle = false
-                          if (!isLocal) {
-                            val pickedEmail = Firebase.auth.currentUser?.email.orEmpty().ifBlank { activeEmail }
-                            if (pickedEmail.isNotBlank()) {
-                              onBindGoogleEmail(pickedEmail)
-                            } else {
-                              bindGoogleError = "Google аккаунт не вернул email"
-                            }
-                          }
-                        },
-                        onAuthError = { msg ->
-                          isBindingGoogle = false
-                          scope.launch { onCancelGoogleLink() }
-                          if (!isLocal && activeEmail.isNotBlank()) {
-                            onBindGoogleEmail(activeEmail)
-                          } else {
-                            bindGoogleError = msg
-                          }
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                          isBindingGoogle = false
-                          scope.launch { onCancelGoogleLink() }
-                        },
-                      )
-                    }
-                  },
-                  enabled = !isBindingGoogle,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("settings_bind_google_button"),
-                ) {
-                  if (isBindingGoogle) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(18.dp),
-                      strokeWidth = 2.dp,
-                      color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                  } else {
-                    Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Привязать Google почту")
-                  }
-                }
-                bindGoogleError?.let { err ->
-                  Text(
-                    text = err,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                  )
-                }
-              }
-            }
-          }
-        }
-        }
-
-        // Theme, Font Scale & Appearance
-        if (showAppearance) {
-        item(key = "settings_appearance", contentType = "settings_card") {
-          NovaGlassCard(
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(1, selectedCategory),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+          )
+        },
+      ) { innerPadding ->
+        BoxWithConstraints(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding),
+        ) {
+          val horizontalPad = if (maxWidth >= 600.dp) 24.dp else 16.dp
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+              state = listState,
+              modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+              contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.DarkMode,
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Оформление и текст", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                ThemeMode.entries.forEach { mode ->
-                  val selected = settings.themeMode == mode
-                  NovaTheme(themeMode = mode) {
-                    val previewColors = MaterialTheme.colorScheme
-                    Surface(
-                      shape = RoundedCornerShape(16.dp),
-                      color = previewColors.surfaceContainerLow,
-                      border = BorderStroke(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) previewColors.primary else previewColors.outline.copy(alpha = 0.35f),
-                      ),
-                      modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSetThemeMode(mode) }
-                        .testTag("theme_mode_${mode.name}"),
-                    ) {
-                      Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+              item(key = "settings_search_bar", contentType = "settings_search") {
+                OutlinedTextField(
+                  value = searchQuery,
+                  onValueChange = { searchQuery = it.take(64) },
+                  placeholder = { Text(uiStrings.settingsSearchPlaceholder) },
+                  leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                  trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                      IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.testTag("settings_clear_search_button"),
                       ) {
-                        Box(
-                          modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(previewColors.background)
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        ) {
-                          Box(
-                            modifier = Modifier
-                              .align(Alignment.CenterStart)
-                              .width(26.dp)
-                              .height(10.dp)
-                              .clip(RoundedCornerShape(5.dp))
-                              .background(previewColors.surfaceContainerHigh),
-                          )
-                          Box(
-                            modifier = Modifier
-                              .align(Alignment.CenterEnd)
-                              .width(22.dp)
-                              .height(10.dp)
-                              .clip(RoundedCornerShape(5.dp))
-                              .background(previewColors.primary),
-                          )
-                        }
-                        Row(
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                          Icon(
-                            imageVector = when (mode) {
-                              ThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
-                              ThemeMode.DARK -> Icons.Filled.DarkMode
-                              ThemeMode.LIGHT -> Icons.Filled.LightMode
-                            },
-                            contentDescription = null,
-                            tint = if (selected) previewColors.primary else previewColors.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
-                          )
-                          Text(
-                            text = mode.labelRu,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) previewColors.primary else previewColors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                          )
-                        }
+                        Icon(Icons.Filled.Close, contentDescription = uiStrings.closeLabel)
                       }
                     }
-                  }
-                }
-              }
-
-              Text(
-                text = "Размер текста сообщений (${(settings.messageFontScale * 100).toInt()}%)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              val fontScales = listOf(0.9f to "90%", 1.0f to "100%", 1.15f to "115%", 1.3f to "130%")
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                fontScales.forEachIndexed { index, (scale, label) ->
-                  SegmentedButton(
-                    selected = abs(settings.messageFontScale - scale) < 0.03f,
-                    onClick = { onSetMessageFontScale(scale) },
-                    shape = SegmentedButtonDefaults.itemShape(index, fontScales.size),
-                    modifier = Modifier.testTag("font_scale_${(scale * 100).toInt()}"),
-                  ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Компактный режим чатов", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Уменьшенные отступы между сообщениями",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.compactMessages,
-                  onCheckedChange = onSetCompactMessages,
-                  modifier = Modifier.testTag("compact_messages_switch"),
+                  },
+                  singleLine = true,
+                  shape = RoundedCornerShape(24.dp),
+                  colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_search_input"),
                 )
               }
 
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Анимированные аватары", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Неоновые кольца, пульс и орбита вокруг профилей",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.animatedAvatarsEnabled,
-                  onCheckedChange = onSetAnimatedAvatarsEnabled,
-                  modifier = Modifier.testTag("settings_animated_avatars_switch"),
-                )
-              }
-
-              val previewIsDark = when (settings.themeMode) {
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-              }
-
-              Text(
-                text = "Акцент интерфейса мессенджера",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(MessengerAccentPalette.entries) { palette ->
-                  val selected = settings.messengerAccent == palette
-                  val startColor = Color(if (previewIsDark) palette.primaryDarkHex else palette.primaryLightHex)
-                  val endColor = Color(if (previewIsDark) palette.secondaryDarkHex else palette.secondaryLightHex)
-                  Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                      width = if (selected) 2.dp else 1.dp,
-                      color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(14.dp))
-                      .clickable { onSetMessengerAccent(palette) }
-                      .testTag("settings_messenger_accent_${palette.name}"),
-                  ) {
-                    Box(
-                      modifier = Modifier
-                        .background(Brush.linearGradient(listOf(startColor, endColor)))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                      Text(
-                        text = if (selected) "✓ ${palette.labelRu}" else palette.labelRu,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      )
-                    }
-                  }
-                }
-              }
-
-              Text(
-                text = "Шрифт интерфейса и сообщений",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(NovaAppFont.entries) { fontOption ->
-                  val selected = settings.appFont == fontOption
-                  val titleFamily = novaDisplayFontFamilyFor(fontOption)
-                  val bodyFamily = novaBodyFontFamilyFor(fontOption)
-                  Surface(
-                    color = if (selected) {
-                      MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                      MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                      width = if (selected) 2.dp else 1.dp,
-                      color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                    ),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(14.dp))
-                      .clickable { onSetAppFont(fontOption) }
-                      .testTag("settings_app_font_${fontOption.name}"),
-                  ) {
+              if (!hasAnyMatch) {
+                item(key = "settings_search_empty") {
+                  NovaGlassCard(modifier = Modifier.fillMaxWidth().testTag("settings_search_empty")) {
                     Column(
-                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                      verticalArrangement = Arrangement.spacedBy(2.dp),
+                      modifier = Modifier.fillMaxWidth().padding(20.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                      Text(uiStrings.settingsEmptyTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                       Text(
-                        text = if (selected) "✓ ${fontOption.labelRu}" else fontOption.labelRu,
-                        fontFamily = titleFamily,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                      )
-                      Text(
-                        text = fontOption.previewSample,
-                        fontFamily = bodyFamily,
+                        uiStrings.settingsEmptyHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                       )
@@ -881,1651 +483,1030 @@ fun SettingsScreen(
                 }
               }
 
-              Text(
-                text = "Форма аватаров",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                AvatarCornerStyle.entries.forEachIndexed { index, cornerStyle ->
-                  SegmentedButton(
-                    selected = settings.avatarCornerStyle == cornerStyle,
-                    onClick = { onSetAvatarCornerStyle(cornerStyle) },
-                    shape = SegmentedButtonDefaults.itemShape(index, AvatarCornerStyle.entries.size),
-                    modifier = Modifier.testTag("settings_avatar_corner_${cornerStyle.name}"),
-                  ) {
-                    Text(cornerStyle.labelRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-
-              Text(
-                text = "Фон чатов по умолчанию",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              val activeDefaultRaw = settings.effectiveDefaultWallpaperRaw
-              val isCustomDefaultWallpaper = ChatWallpaperResolver.isCustomGradientRaw(activeDefaultRaw) ||
-                ChatWallpaperResolver.isSolidColorRaw(activeDefaultRaw) ||
-                ChatWallpaperResolver.isCustomImageRaw(activeDefaultRaw)
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ChatWallpaperTheme.entries) { wp ->
-                  val selected = !isCustomDefaultWallpaper && settings.defaultWallpaperTheme == wp
-                  Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                      width = if (selected) 2.dp else 1.dp,
-                      color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(14.dp))
-                      .clickable {
-                        onSetDefaultWallpaperTheme(wp)
-                        onSetDefaultWallpaperRaw(wp.name)
-                        wp.preferredPattern?.let { preferred ->
-                          onSetDefaultWallpaperPattern(preferred)
-                        }
-                      }
-                      .testTag("default_wallpaper_${wp.name}"),
-                  ) {
-                    Box(
-                      modifier = Modifier
-                        .background(
-                          Brush.verticalGradient(
-                            listOf(Color(wp.startHexDark), Color(wp.endHexDark)),
-                          ),
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                      Text(
-                        text = if (selected) "✓ ${wp.labelRu}" else wp.labelRu,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      )
-                    }
-                  }
-                }
-              }
-
-              var showWallpaperStudio by remember { mutableStateOf(isCustomDefaultWallpaper) }
-              OutlinedButton(
-                onClick = { showWallpaperStudio = !showWallpaperStudio },
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(48.dp)
-                  .testTag("settings_open_wallpaper_studio_button"),
-              ) {
-                Text(
-                  text = when {
-                    showWallpaperStudio -> "Свернуть студию фона чатов"
-                    ChatWallpaperResolver.isCustomImageRaw(activeDefaultRaw) -> "Студия фона: установлено своё фото"
-                    ChatWallpaperResolver.isCustomGradientRaw(activeDefaultRaw) -> "Студия фона: свой градиент"
-                    ChatWallpaperResolver.isSolidColorRaw(activeDefaultRaw) -> "Студия фона: свой цвет"
-                    else -> "Настроить свой градиент или фото фона"
-                  },
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-
-              AnimatedVisibility(visible = showWallpaperStudio) {
-                ChatWallpaperStudioSection(
-                  wallpaperRaw = activeDefaultRaw,
-                  customImagePath = settings.defaultWallpaperImagePath,
-                  imageTokenKey = "global_bg",
-                  dimPercent = settings.defaultWallpaperDimPercent,
-                  pattern = settings.defaultWallpaperPattern,
-                  patternOpacity = 55,
-                  bubbleTransparency = settings.defaultBubbleTransparency,
-                  accent = settings.defaultBubbleAccent,
-                  shapeStyle = settings.defaultBubbleShape,
-                  fontScale = ChatFontScale.NORMAL,
-                  isDarkTheme = previewIsDark,
-                  tagPrefix = "settings",
-                  showLivePreview = true,
-                  showDimSliderAlways = true,
-                  onWallpaperRawChange = onSetDefaultWallpaperRaw,
-                  onPatternSuggested = onSetDefaultWallpaperPattern,
-                  onPickImageUri = onPickDefaultWallpaperImage,
-                  onClearImage = onClearDefaultWallpaperImage,
-                  onDimPercentChange = onSetDefaultWallpaperDimPercent,
-                )
-              }
-
-              Text(
-                text = "Узор фона (включая Сетку, Волны, Соты, Космос)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ChatWallpaperPattern.entries) { pat ->
-                  FilterChip(
-                    selected = settings.defaultWallpaperPattern == pat,
-                    onClick = { onSetDefaultWallpaperPattern(pat) },
-                    label = { Text(pat.labelRu) },
-                    modifier = Modifier.testTag("default_pattern_${pat.name}"),
-                  )
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Полупрозрачные пузыри по умолчанию", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Мягко пропускают обои, фото и узоры сквозь сообщения",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.defaultBubbleTransparency,
-                  onCheckedChange = onSetDefaultBubbleTransparency,
-                  modifier = Modifier.testTag("default_bubble_transparency_switch"),
-                )
-              }
-
-              Text(
-                text = "Акцент сообщений по умолчанию (включая градиенты)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ChatBubbleAccent.entries) { acc ->
-                  val selected = settings.defaultBubbleAccent == acc
-                  Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                      width = if (selected) 2.dp else 1.dp,
-                      color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(14.dp))
-                      .clickable { onSetDefaultBubbleAccent(acc) }
-                      .testTag("default_bubble_accent_${acc.name}"),
-                  ) {
-                    Box(
-                      modifier = Modifier
-                        .background(
-                          Brush.linearGradient(
-                            listOf(
-                              Color(acc.startHex(previewIsDark)),
-                              Color(acc.endHex(previewIsDark)),
-                            ),
-                          ),
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                      Text(
-                        text = if (selected) "✓ ${acc.labelRu}" else acc.labelRu,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      )
-                    }
-                  }
-                }
-              }
-
-              Text(
-                text = "Форма углов пузырей по умолчанию",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ChatBubbleShapeStyle.entries.forEachIndexed { index, shape ->
-                  SegmentedButton(
-                    selected = settings.defaultBubbleShape == shape,
-                    onClick = { onSetDefaultBubbleShape(shape) },
-                    shape = SegmentedButtonDefaults.itemShape(index, ChatBubbleShapeStyle.entries.size),
-                    modifier = Modifier.testTag("default_bubble_shape_${shape.name}"),
-                  ) {
-                    Text(shape.labelRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-
-              // Custom Corner Radius Slider (6..28 dp)
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = "Скругление углов пузырей",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                  text = "${settings.defaultBubbleCornerRadiusDp} dp",
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.Bold,
-                  color = NovaCyan,
-                )
-              }
-              Slider(
-                value = settings.defaultBubbleCornerRadiusDp.toFloat(),
-                onValueChange = { onSetDefaultBubbleCornerRadiusDp(it.toInt().coerceIn(6, 28)) },
-                valueRange = 6f..28f,
-                steps = 21,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .testTag("bubble_corner_radius_slider"),
-              )
-
-              // Bubble Tail Style Selector
-              Text(
-                text = "Стиль хвостика пузыря",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                BubbleTailStyle.entries.forEach { tail ->
-                  FilterChip(
-                    selected = settings.defaultBubbleTailStyle == tail,
-                    onClick = { onSetDefaultBubbleTailStyle(tail) },
-                    label = { Text(tail.labelRu, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("bubble_tail_style_${tail.name}"),
-                  )
-                }
-              }
-
-              // Bubble Gradient Angle
-              Text(
-                text = "Угол градиента (${settings.defaultBubbleGradientAngleDeg}°)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              val angleOptions = listOf(0, 90, 135, 180)
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                angleOptions.forEachIndexed { idx, deg ->
-                  SegmentedButton(
-                    selected = settings.defaultBubbleGradientAngleDeg == deg,
-                    onClick = { onSetDefaultBubbleGradientAngleDeg(deg) },
-                    shape = SegmentedButtonDefaults.itemShape(idx, angleOptions.size),
-                    modifier = Modifier.testTag("bubble_gradient_angle_$deg"),
-                  ) {
-                    Text("$deg°")
-                  }
-                }
-              }
-
-              // Live Bubble Preview
-              val previewShapeOut = novaBubbleSurfaceShape(
-                isMine = true,
-                cornerRadiusDp = settings.defaultBubbleCornerRadiusDp,
-                tailStyle = settings.defaultBubbleTailStyle,
-              )
-              val previewShapeIn = novaBubbleSurfaceShape(
-                isMine = false,
-                cornerRadiusDp = settings.defaultBubbleCornerRadiusDp,
-                tailStyle = settings.defaultBubbleTailStyle,
-              )
-              val outColors = listOf(
-                Color(settings.defaultBubbleAccent.startHex(previewIsDark)),
-                Color(settings.defaultBubbleAccent.endHex(previewIsDark)),
-              )
-              val outBrush = novaAngledGradientBrush(outColors, settings.defaultBubbleGradientAngleDeg)
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .testTag("settings_live_bubble_preview"),
-              ) {
-                Column(
-                  modifier = Modifier.padding(12.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Text(
-                    text = "Предпросмотр стиля пузырей",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                  Box(
-                    modifier = Modifier
-                      .align(Alignment.Start)
-                      .novaBubbleTailDecoration(
-                        isMine = false,
-                        tailStyle = settings.defaultBubbleTailStyle,
-                        solidColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                      )
-                      .clip(previewShapeIn)
-                      .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                      .padding(horizontal = 12.dp, vertical = 8.dp),
-                  ) {
-                    Text(
-                      text = "Привет! Как новые хвостики?",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                  }
-                  Box(
-                    modifier = Modifier
-                      .align(Alignment.End)
-                      .novaBubbleTailDecoration(
-                        isMine = true,
-                        tailStyle = settings.defaultBubbleTailStyle,
-                        solidColor = outColors.first(),
-                        gradientBrush = outBrush,
-                      )
-                      .clip(previewShapeOut)
-                      .background(outBrush)
-                      .padding(horizontal = 12.dp, vertical = 8.dp),
-                  ) {
-                    Text(
-                      text = "Супер плавно и ярко ✨",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = Color.White,
-                    )
-                  }
-                }
-              }
-
-              OutlinedButton(
-                onClick = onOpenStickerManager,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(48.dp)
-                  .testTag("settings_open_sticker_manager_button"),
-              ) {
-                Icon(Icons.Filled.EmojiEmotions, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Магазин и наборы стикеров")
-              }
-
-              FilledTonalButton(
-                onClick = onResetAppearanceDefaults,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(46.dp)
-                  .testTag("reset_appearance_defaults_button"),
-              ) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Сбросить оформление по умолчанию")
-              }
-            }
-          }
-        }
-        }
-
-        // Chats & Input Behavior
-        if (showChatInput) {
-        item(key = "settings_chat_input", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(2, selectedCategory),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.Forum,
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Чаты и ввод", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Отправка клавишей Enter", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Кнопка отправки на клавиатуре сразу отправляет сообщение",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.sendByEnter,
-                  onCheckedChange = onSetSendByEnter,
-                  modifier = Modifier.testTag("send_by_enter_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Автокэширование медиа", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Сохранять превью фото и видеокружков для быстрого открытия",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.autoCacheMedia,
-                  onCheckedChange = onSetAutoCacheMedia,
-                  modifier = Modifier.testTag("auto_cache_media_switch"),
-                )
-              }
-
-              Text(
-                text = "Быстрая реакция (двойной тап по сообщению)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(QUICK_REACTIONS) { emoji ->
-                  val isSel = settings.quickReactionEmoji == emoji
-                  Surface(
-                    shape = CircleShape,
-                    color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (isSel) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                      .clip(CircleShape)
-                      .clickable { onSetQuickReactionEmoji(emoji) }
-                      .testTag("quick_reaction_$emoji"),
-                  ) {
-                    Text(
-                      text = emoji,
-                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                  }
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Автовоспроизведение GIF", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Живые анимированные гифки прямо в ленте и панели выбора",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.autoPlayGifs,
-                  onCheckedChange = onSetAutoPlayGifs,
-                  modifier = Modifier.testTag("settings_autoplay_gifs_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Тактильный отклик (вибро)", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Мягкая вибрация при удержании и реакциях",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.hapticFeedbackEnabled,
-                  onCheckedChange = onSetHapticFeedbackEnabled,
-                  modifier = Modifier.testTag("settings_haptic_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Секунды во времени (ЧЧ:мм:сс)", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Точное время отправки и прочтения сообщений",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.showTimestampsSeconds,
-                  onCheckedChange = onSetShowTimestampsSeconds,
-                  modifier = Modifier.testTag("settings_timestamps_seconds_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Предпросмотр ссылок и приглашений", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Показывать карточки для notechat.me и внешних ссылок",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.linkPreviewsEnabled,
-                  onCheckedChange = onSetLinkPreviewsEnabled,
-                  modifier = Modifier.testTag("settings_link_previews_switch"),
-                )
-              }
-
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Icon(Icons.Filled.Timer, contentDescription = null, tint = NovaCyan, modifier = Modifier.size(18.dp))
-                Text(
-                  text = "Таймер автоудаления для новых личных чатов",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-              val selfDestructPresets = listOf(0 to "Выкл", 5 to "5с", 60 to "1м", 3600 to "1ч", 86400 to "24ч")
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                selfDestructPresets.forEachIndexed { index, (sec, label) ->
-                  SegmentedButton(
-                    selected = settings.defaultDirectSelfDestructSec == sec,
-                    onClick = { onSetDefaultDirectSelfDestructSec(sec) },
-                    shape = SegmentedButtonDefaults.itemShape(index, selfDestructPresets.size),
-                    modifier = Modifier.testTag("default_self_destruct_$sec"),
-                  ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-            }
-          }
-        }
-        }
-
-
-        // Dedicated Privacy Section («Конфиденциальность»)
-        if (showPrivacySection) {
-        item(key = "settings_privacy_section", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier
-              .fillMaxWidth()
-              .animateItem()
-              .staggeredReveal(3, selectedCategory)
-              .testTag("settings_privacy_section"),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.VisibilityOff,
-                  tint = MaterialTheme.colorScheme.tertiary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Конфиденциальность", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-
-              Text(
-                text = "Кто видит статус «был в сети»",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = "При скрытии времени захода другие увидят приблизительный статус «Был недавно»",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                PrivacyAudience.entries.forEachIndexed { index, audience ->
-                  SegmentedButton(
-                    selected = settings.lastSeenVisibility == audience,
-                    onClick = { onSetLastSeenVisibility(audience) },
-                    shape = SegmentedButtonDefaults.itemShape(index, PrivacyAudience.entries.size),
-                    modifier = Modifier.testTag("privacy_last_seen_${audience.name}"),
-                  ) {
-                    Text(audience.labelRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-
-              Text(
-                text = "Кто может добавлять меня в группы",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = "Ограничьте приглашения в групповые чаты только контактами или отключите полностью",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                PrivacyAudience.entries.forEachIndexed { index, audience ->
-                  SegmentedButton(
-                    selected = settings.groupInvitePolicy == audience,
-                    onClick = { onSetGroupInvitePolicy(audience) },
-                    shape = SegmentedButtonDefaults.itemShape(index, PrivacyAudience.entries.size),
-                    modifier = Modifier.testTag("privacy_group_invite_${audience.name}"),
-                  ) {
-                    Text(audience.labelRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-              }
-
-              OutlinedButton(
-                onClick = onEnableEveryonePermissions,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(48.dp)
-                  .testTag("settings_allow_all_privacy_button"),
-              ) {
-                Text("Разрешить всем (поиск, онлайн и группы)")
-              }
-            }
-          }
-        }
-        }
-
-        // Privacy & Calls
-        if (showPrivacyCalls) {
-        item(key = "settings_privacy_calls", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(4, selectedCategory),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.PrivacyTip,
-                  tint = MaterialTheme.colorScheme.tertiary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Приватность и звонки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Отчёты о прочтении (✓✓)", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Собеседник видит, когда вы прочитали его сообщения",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.readReceiptsEnabled,
-                  onCheckedChange = onSetReadReceiptsEnabled,
-                  modifier = Modifier.testTag("read_receipts_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Индикатор «печатает...»", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Показывать другим участникам статус набора текста",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.typingIndicatorsEnabled,
-                  onCheckedChange = onSetTypingIndicatorsEnabled,
-                  modifier = Modifier.testTag("typing_indicators_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Принимать входящие звонки", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    if (settings.allowIncomingCalls) "Аудиозвонки разрешены" else "Входящие вызовы скрываются автоматически",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.allowIncomingCalls,
-                  onCheckedChange = onSetAllowIncomingCalls,
-                  modifier = Modifier.testTag("allow_incoming_calls_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Скрывать текст в уведомлениях", style = MaterialTheme.typography.titleSmall)
-                  Text(
-                    "Показывать только «Новое сообщение» без отправителя и текста",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.hideNotificationPreview,
-                  onCheckedChange = onSetHideNotificationPreview,
-                  modifier = Modifier.testTag("hide_notif_preview_switch"),
-                )
-              }
-            }
-          }
-        }
-        }
-
-        // Security, Passcode & Biometric Lock
-        if (showSecurity) {
-        item(key = "settings_security", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = if (settings.passcodeEnabled) NovaCyan else MaterialTheme.colorScheme.primary,
-            highlighted = settings.passcodeEnabled,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(5, selectedCategory),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.Lock,
-                  tint = if (settings.passcodeEnabled) NovaCyan else MaterialTheme.colorScheme.primary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                  text = "Код-пароль и биометрия",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.weight(1f),
-                )
-                if (settings.passcodeEnabled) {
-                  NovaGlassStatusPill(text = "Защита", accentColor = NovaCyan)
-                }
-              }
-
-              Text(
-                text = if (settings.passcodeEnabled) "Код-пароль активен (SHA-256 защита)" else "Код-пароль не установлен",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Column(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Row(
-                      modifier = Modifier.weight(1f),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      Icon(
-                        imageVector = Icons.Filled.Fingerprint,
-                        contentDescription = null,
-                        tint = if (biometricCapability.isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                      )
-                      Spacer(modifier = Modifier.width(10.dp))
-                      Column {
-                        Text(
-                          text = "Биометрия при запуске (отпечаток / лицо)",
-                          style = MaterialTheme.typography.titleSmall,
-                          fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                          text = "${biometricCapability.labelRu} • защита чатов и приватных ключей",
-                          style = MaterialTheme.typography.labelSmall,
-                          color = if (biometricCapability.isAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                      }
-                    }
-                    Switch(
-                      checked = settings.biometricEnabled,
-                      onCheckedChange = { wantEnable ->
-                        biometricCapability = NovaBiometricManager.checkCapability(context)
-                        biometricErrorMessage = null
-                        if (!wantEnable) {
-                          onSetBiometricEnabled(false)
-                        } else if (!biometricCapability.isAvailable) {
-                          biometricErrorMessage = biometricCapability.descriptionRu
-                        } else {
-                          NovaBiometricManager.authenticate(
-                            context = context,
-                            title = "Включить биометрическую защиту",
-                            subtitle = "Подтвердите отпечаток пальца или лицо для защиты чатов и приватных ключей при запуске",
-                            negativeButtonText = "Отмена",
-                            onSuccess = {
-                              biometricErrorMessage = null
-                              onSetBiometricEnabled(true)
-                            },
-                            onFailedAttempt = {
-                              biometricErrorMessage = "Биометрия не распознана, попробуйте ещё раз"
-                            },
-                            onError = { _, msg ->
-                              if (msg.isNotBlank()) biometricErrorMessage = msg
-                            },
-                          )
-                        }
-                      },
-                      modifier = Modifier.testTag("biometric_lock_switch"),
-                    )
-                  }
-
-                  if (biometricCapability == BiometricCapability.NONE_ENROLLED) {
-                    OutlinedButton(
-                      onClick = {
-                        runCatching { context.startActivity(NovaBiometricManager.buildBiometricEnrollIntent()) }
-                      },
-                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_enroll_biometric_button"),
-                    ) {
-                      Text("Настроить отпечаток / лицо в Android")
-                    }
-                  }
-
-                  biometricErrorMessage?.let { err ->
-                    Text(
-                      text = err,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.error,
-                    )
-                  }
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "Защита экрана в секретных чатах",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                  Text(
-                    text = "Блокирует скриншоты и запись экрана при активном таймере (FLAG_SECURE)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.secretChatScreenProtection,
-                  onCheckedChange = onSetSecretChatScreenProtection,
-                  modifier = Modifier.testTag("settings_secret_screen_protect_switch"),
-                )
-              }
-
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                  onClick = { showPinDialog = true },
-                  modifier = Modifier.weight(1f).testTag("setup_passcode_button"),
-                ) {
-                  Text(if (settings.passcodeEnabled) "Изменить PIN" else "Задать PIN-код")
-                }
-                if (settings.passcodeEnabled || settings.biometricEnabled) {
-                  OutlinedButton(
-                    onClick = onLockNow,
-                    modifier = Modifier.testTag("lock_now_button"),
-                  ) {
-                    Text("Заблокировать")
-                  }
-                }
-                if (settings.passcodeEnabled) {
-                  TextButton(onClick = onDisablePasscode) {
-                    Text("Снять PIN")
-                  }
-                }
-              }
-              if (settings.passcodeEnabled || settings.biometricEnabled) {
-                Text(
-                  text = "Автоблокировка при сворачивании",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val timeouts = listOf(0 to "Сразу", 30 to "30с", 60 to "1м", 300 to "5м")
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                  timeouts.forEachIndexed { index, (sec, label) ->
-                    SegmentedButton(
-                      selected = settings.lockTimeoutSeconds == sec,
-                      onClick = { onSetLockTimeoutSeconds(sec) },
-                      shape = SegmentedButtonDefaults.itemShape(index, timeouts.size),
-                      modifier = Modifier.testTag("lock_timeout_$sec"),
-                    ) {
-                      Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        }
-
-        // Notifications
-        if (showNotifications) {
-        item(key = "settings_notifications", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(6, selectedCategory),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.NotificationsActive,
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Уведомления", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text("Уведомления о новых сообщениях", modifier = Modifier.weight(1f))
-                Switch(
-                  checked = settings.notificationsEnabled,
-                  onCheckedChange = { enabled ->
-                    if (enabled && !hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                      onSetNotificationsEnabled(enabled)
-                    }
-                  },
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Звук сообщений и уведомлений")
-                  Text(
-                    text = if (settings.messageSoundsEnabled) "Включён • отправка, входящие и push" else "Выключен",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.messageSoundsEnabled,
-                  onCheckedChange = onSetMessageSoundsEnabled,
-                  modifier = Modifier.testTag("message_sounds_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Вибрация при уведомлениях")
-                  Text(
-                    text = if (settings.vibrateEnabled) "Включена" else "Без вибрации",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.vibrateEnabled,
-                  onCheckedChange = onSetVibrateEnabled,
-                  modifier = Modifier.testTag("vibrate_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Не беспокоить (DND)")
-                  Text(
-                    text = if (settings.dndEnabled) "Бесшумный режим активен вручную" else "Отключён",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Switch(
-                  checked = settings.dndEnabled,
-                  onCheckedChange = onSetDndEnabled,
-                  modifier = Modifier.testTag("dnd_switch"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Тихие часы по расписанию")
-                  Text(
-                    text = if (settings.quietHoursEnabled) {
-                      "Активно: ${settings.quietHoursRangeLabelRu()}"
-                    } else {
-                      "По расписанию (${settings.quietHoursRangeLabelRu()})"
+              if (showStorage) {
+                item(key = "settings_storage_entry", contentType = "settings_card") {
+                  SettingsStorageEntryCard(
+                    report = storageReport,
+                    isBusy = isStorageBusy,
+                    onOpenManager = {
+                      storageStatusMessage = null
+                      rescanStorage()
+                      showStorageManager = true
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                Switch(
-                  checked = settings.quietHoursEnabled,
-                  onCheckedChange = onSetQuietHoursEnabled,
-                  modifier = Modifier.testTag("quiet_hours_switch"),
-                )
-              }
-
-              val systemNotificationsEnabled = systemNotificationsActive || NovaNotifications.areSystemNotificationsEnabled(context)
-              Surface(
-                color = if (systemNotificationsEnabled && settings.notificationsEnabled) {
-                  MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                } else {
-                  MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("external_notifications_status_card"),
-              ) {
-                Text(
-                  text = if (systemNotificationsEnabled && settings.notificationsEnabled) {
-                    "Внешние push-уведомления (шторка Android и фон): активны"
-                  } else {
-                    "Внешние уведомления ограничены — проверьте переключатель и системные настройки Android"
-                  },
-                  style = MaterialTheme.typography.bodySmall,
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-              }
-
-              if (onOpenNotificationCalibration != null) {
-                FilledTonalButton(
-                  onClick = onOpenNotificationCalibration,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("settings_notification_calibration_button"),
-                ) {
-                  Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text("Открыть студию калибровки уведомлений")
-                }
-              }
-
-              if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                OutlinedButton(
-                  onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                  modifier = Modifier.fillMaxWidth().testTag("grant_notifications_perm_button"),
-                ) {
-                  Text("Разрешить системные уведомления")
-                }
-              }
-
-              HorizontalDivider()
-
-              // Per-Chat & Per-Group Custom Notification Alert Tone & Vibration Pattern
-              var selectedAlertChatId by remember(chatsList) {
-                mutableStateOf(chatsList.firstOrNull()?.id.orEmpty())
-              }
-              if (selectedAlertChatId.isNotBlank() && chatsList.none { it.id == selectedAlertChatId }) {
-                selectedAlertChatId = chatsList.firstOrNull()?.id.orEmpty()
-              }
-              val ringtonePickerLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult(),
-              ) { result ->
-                if (result.resultCode == Activity.RESULT_OK && selectedAlertChatId.isNotBlank()) {
-                  @Suppress("DEPRECATION")
-                  val pickedUri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                  val currentProf = chatAlertProfiles[selectedAlertChatId]
-                    ?: ChatNotificationAlertProfile(chatId = selectedAlertChatId)
-                  if (pickedUri != null) {
-                    val title = runCatching {
-                      RingtoneManager.getRingtone(context, pickedUri)?.getTitle(context).orEmpty()
-                    }.getOrDefault("").ifBlank { "Мелодия устройства" }
-                    onSetChatAlertProfile(
-                      currentProf.copy(
-                        chatId = selectedAlertChatId,
-                        tone = NotificationAlertTone.CUSTOM_URI,
-                        customToneUri = pickedUri.toString(),
-                        customToneTitle = title,
-                      ),
-                    )
-                  } else {
-                    onSetChatAlertProfile(
-                      currentProf.copy(
-                        chatId = selectedAlertChatId,
-                        tone = NotificationAlertTone.SILENT,
-                        customToneUri = "",
-                        customToneTitle = "",
-                      ),
-                    )
-                  }
-                }
-              }
-
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .testTag("settings_chat_alert_card"),
-              ) {
-                Column(
-                  modifier = Modifier.padding(12.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                item(key = "settings_optimization_card", contentType = "settings_card") {
+                  NovaGlassCard(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("settings_optimization_card"),
                   ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      Icon(Icons.Filled.MusicNote, contentDescription = null, tint = NovaCyan, modifier = Modifier.size(18.dp))
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(
-                        text = "Тон и вибрация для чатов",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                      )
-                    }
-                    if (chatAlertProfiles.isNotEmpty()) {
-                      Surface(
-                        color = NovaCyan.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                      ) {
-                        Text(
-                          text = "Настроено: ${chatAlertProfiles.size}",
-                          style = MaterialTheme.typography.labelSmall,
-                          color = NovaCyan,
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                      }
-                    }
-                  }
-
-                  if (chatsList.isEmpty()) {
-                    Text(
-                      text = "Создайте или откройте чат или группу, чтобы задать персональный сигнал и вибрацию.",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  } else {
-                    LazyRow(
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                      modifier = Modifier.fillMaxWidth(),
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      items(chatsList, key = { it.id }) { room ->
-                        val roomLabel = remember(room, peerDisplayNames, currentUserId) {
-                          if (room.parsedType == ChatType.DIRECT) {
-                            val peerUid = room.memberUids.firstOrNull { it != currentUserId }
-                            peerUid?.let { peerDisplayNames[it] }?.takeIf { it.isNotBlank() }
-                              ?: room.title.ifBlank { "Личный чат" }
-                          } else {
-                            val prefix = if (room.parsedType == ChatType.GROUP) "👥 " else ""
-                            prefix + room.title.ifBlank { room.parsedType.labelRu }
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(10.dp),
+                          modifier = Modifier.weight(1f),
+                        ) {
+                          NovaGlassIconBadge(icon = Icons.Filled.Speed, tint = NovaCyan)
+                          Column {
+                            Text(
+                              text = uiStrings.optimizeCardTitle,
+                              style = MaterialTheme.typography.titleSmall,
+                              fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                              text = if (lastOptimizationReport != null) {
+                                "${lastOptimizationReport.durationMs} ms • RAM ${lastOptimizationReport.usedHeapMb} MB"
+                              } else {
+                                uiStrings.optimizeCardSubtitle
+                              },
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                           }
                         }
-                        val customized = chatAlertProfiles[room.id]?.isCustomized == true
-                        FilterChip(
-                          selected = selectedAlertChatId == room.id,
-                          onClick = { selectedAlertChatId = room.id },
-                          label = {
-                            Text(
-                              text = if (customized) "🔔 $roomLabel" else roomLabel,
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                            )
-                          },
-                          modifier = Modifier.testTag("alert_chat_chip_${room.id}"),
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                          onClick = onRunDeepOptimization,
+                          modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_run_optimization_button"),
+                        ) {
+                          Text(uiStrings.optimizeRunBtn)
+                        }
                       }
                     }
+                  }
+                }
+              }
 
-                    val activeProfile = chatAlertProfiles[selectedAlertChatId]
-                      ?: ChatNotificationAlertProfile(chatId = selectedAlertChatId)
-
-                    Text(
-                      text = "Активный профиль: ${activeProfile.summaryLabelRu()}",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = NovaCyan,
-                      fontWeight = FontWeight.Medium,
-                      modifier = Modifier.testTag("alert_profile_summary"),
-                    )
-
-                    Text(
-                      text = "Звуковой сигнал",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LazyRow(
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                      modifier = Modifier.fillMaxWidth(),
+              if (showLiteFeatures) {
+                item(key = "settings_lite_features", contentType = "settings_card") {
+                  NovaGlassCard(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("settings_lite_features_card"),
+                  ) {
+                    Column(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                      val tones = NotificationAlertTone.entries.filter { it != NotificationAlertTone.CUSTOM_URI }
-                      items(tones, key = { it.name }) { tone ->
-                        FilterChip(
-                          selected = activeProfile.tone == tone,
-                          onClick = {
-                            val next = activeProfile.copy(chatId = selectedAlertChatId, tone = tone)
-                            onSetChatAlertProfile(next)
-                            onPreviewChatAlertProfile(next.copy(vibration = VibrationPatternPreset.OFF))
-                          },
-                          label = { Text(tone.labelRu) },
-                          modifier = Modifier.testTag("alert_tone_${tone.name}"),
-                        )
+                      SettingsCardHeader(icon = Icons.Filled.Tune, title = uiStrings.liteFeaturesTitle)
+                      Text(
+                        text = uiStrings.liteFeaturesSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      if (perfConfig != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                          Text(
+                            text = perfConfig.summaryBadgeRu,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                          )
+                          Text(
+                            text = "${perfConfig.memoryClassMb} МБ RAM • кэш ${perfConfig.decryptedMessageCacheSize} • окно ${perfConfig.maxVisibleMessagesWindow}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_perf_budget_summary"),
+                          )
+                        }
                       }
+                      Text(
+                        text = uiStrings.perfModeTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        NovaPerfMode.entries.forEach { mode ->
+                          FilterChip(
+                            selected = settings.perfMode == mode,
+                            onClick = { onSetPerfMode(mode) },
+                            label = { Text(uiStrings.perfModeLabel(mode)) },
+                            modifier = Modifier
+                              .heightIn(min = 48.dp)
+                              .testTag("settings_perf_mode_${mode.name}"),
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                          text = uiStrings.liteModeTitle,
+                          style = MaterialTheme.typography.bodyLarge,
+                          fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                          text = uiStrings.liteModeSubtitle,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                          onClick = { onSetLiteResourceMode(!settings.liteResourceMode) },
+                          colors = if (settings.liteResourceMode) {
+                            ButtonDefaults.filledTonalButtonColors()
+                          } else {
+                            ButtonDefaults.buttonColors()
+                          },
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_lite_mode_button"),
+                        ) {
+                          Text(
+                            if (settings.liteResourceMode) uiStrings.liteModeRestoreBtn
+                            else uiStrings.liteModeEnableBtn,
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Text(
+                        text = uiStrings.modularSectionTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.toggleStoriesStrip,
+                        checked = settings.showStoriesStrip,
+                        onCheckedChange = onSetShowStoriesStrip,
+                        switchTestTag = "settings_toggle_stories_strip_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.toggleGamesTab,
+                        checked = settings.showGamesTab,
+                        onCheckedChange = onSetShowGamesTab,
+                        switchTestTag = "settings_toggle_games_tab_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.toggleMusicFeature,
+                        checked = settings.showMusicPlayerFeature,
+                        onCheckedChange = onSetShowMusicPlayerFeature,
+                        switchTestTag = "settings_toggle_music_feature_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.liquidGlassTitle,
+                        checked = settings.liquidGlassEnabled,
+                        onCheckedChange = onSetLiquidGlassEnabled,
+                        switchTestTag = "settings_lite_liquid_glass_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.uiAnimations,
+                        checked = settings.uiAnimationsEnabled,
+                        onCheckedChange = onSetUiAnimationsEnabled,
+                        switchTestTag = "settings_lite_animations_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.autoPlayGifs,
+                        checked = settings.autoPlayGifs,
+                        onCheckedChange = onSetAutoPlayGifs,
+                        switchTestTag = "settings_lite_gifs_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.autoCacheMedia,
+                        checked = settings.autoCacheMedia,
+                        onCheckedChange = onSetAutoCacheMedia,
+                        switchTestTag = "settings_lite_auto_cache_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.linkPreviews,
+                        checked = settings.linkPreviewsEnabled,
+                        onCheckedChange = onSetLinkPreviewsEnabled,
+                        switchTestTag = "settings_lite_link_previews_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.compactChats,
+                        checked = settings.compactMessages,
+                        onCheckedChange = onSetCompactMessages,
+                        switchTestTag = "settings_lite_compact_switch",
+                      )
                     }
+                  }
+                }
+              }
 
-                    OutlinedButton(
-                      onClick = {
-                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                          putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
-                          putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодия уведомлений для чата")
-                          putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                          putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                          if (activeProfile.customToneUri.isNotBlank()) {
-                            runCatching { Uri.parse(activeProfile.customToneUri) }.getOrNull()?.let { uri ->
-                              putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, uri)
+              if (showTypography) {
+                item(key = "settings_typography", contentType = "settings_card") {
+                  SettingsTypographyCard(
+                    settings = settings,
+                    uiStrings = uiStrings,
+                    isDarkTheme = isDarkTheme,
+                    onSetMessageFontScale = onSetMessageFontScale,
+                    onSetAppFont = onSetAppFont,
+                  )
+                }
+              }
+
+              if (showAppearance) {
+                item(key = "settings_appearance", contentType = "settings_card") {
+                  NovaGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      SettingsCardHeader(icon = Icons.Filled.Palette, title = uiStrings.appearanceTitle)
+                      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                          FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onSetThemeMode(mode) },
+                            label = { Text(uiStrings.themeModeLabel(mode)) },
+                            modifier = Modifier
+                              .heightIn(min = 48.dp)
+                              .testTag("theme_mode_${mode.name}"),
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      SettingsSwitchRow(
+                        title = uiStrings.compactChats,
+                        checked = settings.compactMessages,
+                        onCheckedChange = onSetCompactMessages,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.uiAnimations,
+                        checked = settings.uiAnimationsEnabled,
+                        onCheckedChange = onSetUiAnimationsEnabled,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.liquidGlassTitle,
+                        subtitle = uiStrings.liquidGlassSubtitle,
+                        checked = settings.liquidGlassEnabled,
+                        onCheckedChange = onSetLiquidGlassEnabled,
+                        switchTestTag = "settings_liquid_glass_switch",
+                      )
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = uiStrings.wallpapersTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                          )
+                          Text(
+                            text = uiStrings.wallpapersSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        TextButton(
+                          onClick = { showWallpaperStudio = !showWallpaperStudio },
+                          modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_wallpaper_studio_toggle"),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.Palette,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                          )
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(if (showWallpaperStudio) uiStrings.hideLabel else uiStrings.configureLabel)
+                        }
+                      }
+                      AnimatedVisibility(
+                        visible = showWallpaperStudio,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                      ) {
+                        Column(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .testTag("settings_wallpaper_studio_panel"),
+                          verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                          ChatWallpaperStudioSection(
+                            wallpaperRaw = settings.effectiveDefaultWallpaperRaw,
+                            customImagePath = settings.defaultWallpaperImagePath,
+                            imageTokenKey = "settings_default_wp_${settings.defaultWallpaperImagePath}",
+                            dimPercent = settings.defaultWallpaperDimPercent,
+                            pattern = settings.defaultWallpaperPattern,
+                            patternOpacity = 55,
+                            bubbleTransparency = settings.defaultBubbleTransparency,
+                            accent = settings.defaultBubbleAccent,
+                            shapeStyle = settings.defaultBubbleShape,
+                            fontScale = ChatFontScale.NORMAL,
+                            isDarkTheme = isDarkTheme,
+                            tagPrefix = "settings_wp",
+                            showLivePreview = true,
+                            onWallpaperRawChange = { raw ->
+                              onSetDefaultWallpaperRaw(raw)
+                              val legacy = ChatWallpaperTheme.entries.firstOrNull { it.name == raw }
+                              if (legacy != null) onSetDefaultWallpaperTheme(legacy)
+                            },
+                            onPatternSuggested = onSetDefaultWallpaperPattern,
+                            onPickImageUri = onPickDefaultWallpaperImage,
+                            onClearImage = onClearDefaultWallpaperImage,
+                            onDimPercentChange = onSetDefaultWallpaperDimPercent,
+                          )
+                          Text(
+                            text = uiStrings.wallpaperPatternTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                          FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                            ChatWallpaperPattern.entries.forEach { pat ->
+                              FilterChip(
+                                selected = settings.defaultWallpaperPattern == pat,
+                                onClick = { onSetDefaultWallpaperPattern(pat) },
+                                label = { Text(pat.labelRu) },
+                                modifier = Modifier
+                                  .heightIn(min = 48.dp)
+                                  .testTag("settings_wallpaper_pattern_${pat.name}"),
+                              )
                             }
                           }
                         }
-                        runCatching { ringtonePickerLauncher.launch(intent) }
-                      },
-                      modifier = Modifier.fillMaxWidth().testTag("alert_custom_ringtone_button"),
-                    ) {
-                      Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
-                      Spacer(modifier = Modifier.width(6.dp))
+                      }
+                      TextButton(
+                        onClick = onOpenStickerManager,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("settings_open_stickers_button"),
+                      ) {
+                        Icon(Icons.Filled.SentimentSatisfiedAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(uiStrings.stickerPacksBtn)
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                       Text(
-                        text = if (activeProfile.tone == NotificationAlertTone.CUSTOM_URI && activeProfile.customToneTitle.isNotBlank()) {
-                          "Рингтон: ${activeProfile.customToneTitle}"
-                        } else {
-                          "Выбрать мелодию Android"
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      Icon(Icons.Filled.Vibration, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(
-                        text = "Рисунок вибрации",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = uiStrings.accentPaletteTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                       )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        MessengerAccentPalette.entries.forEach { palette ->
+                          val swatchColor = Color(if (isDarkTheme) palette.primaryDarkHex else palette.primaryLightHex)
+                          FilterChip(
+                            selected = settings.messengerAccent == palette,
+                            onClick = { onSetMessengerAccent(palette) },
+                            leadingIcon = {
+                              Box(
+                                modifier = Modifier
+                                  .size(12.dp)
+                                  .clip(CircleShape)
+                                  .background(swatchColor),
+                              )
+                            },
+                            label = { Text(palette.labelRu) },
+                            modifier = Modifier
+                              .heightIn(min = 48.dp)
+                              .testTag("settings_accent_${palette.name}"),
+                          )
+                        }
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = uiStrings.bubblesAvatarsTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                          )
+                          Text(
+                            text = "${settings.defaultBubbleShape.labelRu} • ${settings.defaultBubbleTailStyle.labelRu} • ${settings.avatarCornerStyle.labelRu}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        TextButton(
+                          onClick = { showBubbleStyleStudio = !showBubbleStyleStudio },
+                          modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_bubble_style_toggle"),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.ChatBubbleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                          )
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(if (showBubbleStyleStudio) uiStrings.hideLabel else uiStrings.configureLabel)
+                        }
+                      }
+                      AnimatedVisibility(
+                        visible = showBubbleStyleStudio,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                      ) {
+                        Column(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .testTag("settings_bubble_style_panel"),
+                          verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                          Text(
+                            text = uiStrings.bubbleShapeTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                          FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                            ChatBubbleShapeStyle.entries.forEach { shapeStyle ->
+                              FilterChip(
+                                selected = settings.defaultBubbleShape == shapeStyle,
+                                onClick = {
+                                  onSetDefaultBubbleShape(shapeStyle)
+                                  onSetDefaultBubbleCornerRadiusDp(shapeStyle.outerDp)
+                                },
+                                label = { Text(shapeStyle.labelRu) },
+                                modifier = Modifier
+                                  .heightIn(min = 48.dp)
+                                  .testTag("settings_bubble_shape_${shapeStyle.name}"),
+                              )
+                            }
+                          }
+                          Text(
+                            text = uiStrings.bubbleTailTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                          FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                            BubbleTailStyle.entries.forEach { tail ->
+                              FilterChip(
+                                selected = settings.defaultBubbleTailStyle == tail,
+                                onClick = { onSetDefaultBubbleTailStyle(tail) },
+                                label = { Text(tail.labelRu) },
+                                modifier = Modifier
+                                  .heightIn(min = 48.dp)
+                                  .testTag("settings_bubble_tail_${tail.name}"),
+                              )
+                            }
+                          }
+                          Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                          ) {
+                            Text(
+                              text = uiStrings.bubbleRadiusTitle,
+                              style = MaterialTheme.typography.labelMedium,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                              text = "${settings.defaultBubbleCornerRadiusDp} dp",
+                              style = MaterialTheme.typography.labelMedium,
+                              fontWeight = FontWeight.Bold,
+                              color = MaterialTheme.colorScheme.primary,
+                            )
+                          }
+                          Slider(
+                            value = settings.defaultBubbleCornerRadiusDp.toFloat().coerceIn(6f, 28f),
+                            onValueChange = { onSetDefaultBubbleCornerRadiusDp(it.roundToInt()) },
+                            valueRange = 6f..28f,
+                            steps = 10,
+                            modifier = Modifier.testTag("settings_bubble_radius_slider"),
+                          )
+                          Text(
+                            text = uiStrings.outgoingColorTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                          FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                            ChatBubbleAccent.entries.forEach { acc ->
+                              val dotColor = if (acc == ChatBubbleAccent.DEFAULT) {
+                                MaterialTheme.colorScheme.primary
+                              } else {
+                                Color(acc.startHex(isDarkTheme))
+                              }
+                              FilterChip(
+                                selected = settings.defaultBubbleAccent == acc,
+                                onClick = { onSetDefaultBubbleAccent(acc) },
+                                leadingIcon = {
+                                  Box(
+                                    modifier = Modifier
+                                      .size(12.dp)
+                                      .clip(CircleShape)
+                                      .background(dotColor),
+                                  )
+                                },
+                                label = { Text(acc.labelRu) },
+                                modifier = Modifier
+                                  .heightIn(min = 48.dp)
+                                  .testTag("settings_bubble_accent_${acc.name}"),
+                              )
+                            }
+                          }
+                          SettingsSwitchRow(
+                            title = uiStrings.transparentBubbles,
+                            checked = settings.defaultBubbleTransparency,
+                            onCheckedChange = onSetDefaultBubbleTransparency,
+                            switchTestTag = "settings_bubble_transparency_switch",
+                          )
+                          Text(
+                            text = uiStrings.avatarShapeTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                          FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                          ) {
+                            AvatarCornerStyle.entries.forEach { cornerStyle ->
+                              FilterChip(
+                                selected = settings.avatarCornerStyle == cornerStyle,
+                                onClick = { onSetAvatarCornerStyle(cornerStyle) },
+                                label = { Text(cornerStyle.labelRu) },
+                                modifier = Modifier
+                                  .heightIn(min = 48.dp)
+                                  .testTag("settings_avatar_corner_${cornerStyle.name}"),
+                              )
+                            }
+                          }
+                          SettingsSwitchRow(
+                            title = uiStrings.animatedAvatars,
+                            checked = settings.animatedAvatarsEnabled,
+                            onCheckedChange = onSetAnimatedAvatarsEnabled,
+                            switchTestTag = "settings_animated_avatars_switch",
+                          )
+                          OutlinedButton(
+                            onClick = onResetAppearanceDefaults,
+                            modifier = Modifier
+                              .fillMaxWidth()
+                              .heightIn(min = 48.dp)
+                              .testTag("settings_reset_appearance_button"),
+                          ) {
+                            Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(uiStrings.resetAppearanceBtn)
+                          }
+                        }
+                      }
                     }
-                    LazyRow(
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                      modifier = Modifier.fillMaxWidth(),
+                  }
+                }
+              }
+
+              if (showLanguages) {
+                item(key = "settings_languages", contentType = "settings_card") {
+                  NovaGlassCard(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("settings_languages_card"),
+                  ) {
+                    Column(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                      items(VibrationPatternPreset.entries, key = { it.name }) { preset ->
+                      SettingsCardHeader(icon = Icons.Filled.Language, title = uiStrings.languagesTitle)
+                      Text(
+                        text = uiStrings.languagesSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        NovaAppLanguage.FEATURED.forEach { lang ->
+                          FilterChip(
+                            selected = settings.appLanguage == lang,
+                            onClick = { onSetAppLanguage(lang) },
+                            label = { Text("${lang.flagEmoji} ${lang.nativeName}") },
+                            modifier = Modifier
+                              .heightIn(min = 48.dp)
+                              .testTag("settings_featured_lang_${lang.code}"),
+                          )
+                        }
                         FilterChip(
-                          selected = activeProfile.vibration == preset,
-                          onClick = {
-                            val next = activeProfile.copy(chatId = selectedAlertChatId, vibration = preset)
-                            onSetChatAlertProfile(next)
-                            onPreviewChatAlertProfile(next.copy(tone = NotificationAlertTone.SILENT))
-                          },
-                          label = { Text(preset.labelRu) },
-                          modifier = Modifier.testTag("alert_vibration_${preset.name}"),
+                          selected = settings.appLanguage !in NovaAppLanguage.FEATURED,
+                          onClick = { activeLanguagePickerTarget = "app" },
+                          label = { Text("${uiStrings.moreLabel} (${NovaAppLanguage.entries.size})...") },
+                          modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_more_languages_chip"),
+                        )
+                      }
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                          Text(
+                            text = uiStrings.translationLanguageTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                          )
+                          Text(
+                            text = uiStrings.translationLanguageSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        NovaLanguageSelectorPill(
+                          selectedLanguage = settings.translationLanguage,
+                          onClick = { activeLanguagePickerTarget = "translation" },
+                          modifier = Modifier.testTag("settings_translation_language_button"),
+                        )
+                      }
+                      SettingsSwitchRow(
+                        title = uiStrings.autoTranslateTitle,
+                        subtitle = uiStrings.autoTranslateSubtitle,
+                        icon = Icons.Filled.Translate,
+                        checked = settings.autoTranslateIncomingMessages,
+                        onCheckedChange = onSetAutoTranslateIncomingMessages,
+                        switchTestTag = "settings_auto_translate_switch",
+                      )
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                          Text(
+                            text = uiStrings.voiceLanguageTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                          )
+                          Text(
+                            text = uiStrings.voiceLanguageSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        NovaLanguageSelectorPill(
+                          selectedLanguage = settings.voiceTranscriptionLanguage,
+                          onClick = { activeLanguagePickerTarget = "voice" },
+                          modifier = Modifier.testTag("settings_voice_language_button"),
                         )
                       }
                     }
+                  }
+                }
+              }
 
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+              if (showChatsAndNotifs) {
+                item(key = "settings_chats_notifs", contentType = "settings_card") {
+                  NovaGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      FilledTonalButton(
-                        onClick = { onPreviewChatAlertProfile(activeProfile) },
-                        modifier = Modifier.weight(1f).testTag("alert_preview_button"),
+                      SettingsCardHeader(icon = Icons.Filled.Notifications, title = uiStrings.chatsAndNotifsTitle)
+                      Text(
+                        text = uiStrings.quickReactionTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                       ) {
-                        Text("Проверить профиль", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val reactionOptions = listOf("❤️", "🔥", "👍", "😂", "⚡", "🎉")
+                        reactionOptions.forEachIndexed { idx, emoji ->
+                          FilterChip(
+                            selected = settings.quickReactionEmoji == emoji,
+                            onClick = { onSetQuickReactionEmoji(emoji) },
+                            label = { Text(emoji, fontSize = 16.sp) },
+                            modifier = Modifier
+                              .heightIn(min = 48.dp)
+                              .testTag("settings_quick_reaction_$idx"),
+                          )
+                        }
                       }
-                      OutlinedButton(
-                        onClick = { onResetChatAlertProfile(selectedAlertChatId) },
-                        enabled = activeProfile.isCustomized,
-                        modifier = Modifier.testTag("alert_reset_button"),
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      SettingsSwitchRow(
+                        title = uiStrings.sendByEnter,
+                        checked = settings.sendByEnter,
+                        onCheckedChange = onSetSendByEnter,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.typingIndicators,
+                        checked = settings.typingIndicatorsEnabled,
+                        onCheckedChange = onSetTypingIndicatorsEnabled,
+                        switchTestTag = "settings_typing_indicators_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.timestampsSeconds,
+                        checked = settings.showTimestampsSeconds,
+                        onCheckedChange = onSetShowTimestampsSeconds,
+                        switchTestTag = "settings_timestamps_seconds_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.linkPreviews,
+                        checked = settings.linkPreviewsEnabled,
+                        onCheckedChange = onSetLinkPreviewsEnabled,
+                        switchTestTag = "settings_link_previews_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.autoPlayGifs,
+                        checked = settings.autoPlayGifs,
+                        onCheckedChange = onSetAutoPlayGifs,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.autoCacheMedia,
+                        checked = settings.autoCacheMedia,
+                        onCheckedChange = onSetAutoCacheMedia,
+                        switchTestTag = "settings_auto_cache_media_switch",
+                      )
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      SettingsSwitchRow(
+                        title = uiStrings.notificationsEnabled,
+                        subtitle = if (!hasNotifPerm || !systemNotificationsActive) uiStrings.notificationsDisabledHint else null,
+                        checked = settings.notificationsEnabled,
+                        onCheckedChange = onSetNotificationsEnabled,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.messageSounds,
+                        checked = settings.messageSoundsEnabled,
+                        onCheckedChange = onSetMessageSoundsEnabled,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.hapticFeedback,
+                        checked = settings.hapticFeedbackEnabled,
+                        onCheckedChange = onSetHapticFeedbackEnabled,
+                        switchTestTag = "settings_haptics_switch",
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.dndTitle,
+                        checked = settings.dndEnabled,
+                        onCheckedChange = onSetDndEnabled,
+                      )
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                       ) {
-                        Text("Сбросить")
+                        TextButton(
+                          onClick = onTestMessageSound,
+                          modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_test_sound_button"),
+                        ) {
+                          Icon(Icons.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(uiStrings.testSoundBtn)
+                        }
+                        if (onOpenNotificationCalibration != null) {
+                          TextButton(
+                            onClick = onOpenNotificationCalibration,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                          ) {
+                            Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(uiStrings.calibrationBtn)
+                          }
+                        }
                       }
                     }
                   }
                 }
               }
-            }
-          }
-        }
-        }
 
-        if (showCloudBackup) {
-        item(key = "settings_cloud_backup", contentType = "settings_card") {
-          NovaGlassCard(
-            accentBorderColor = NovaCyan,
-            modifier = Modifier
-              .animateItem()
-              .staggeredReveal(7, selectedCategory)
-              .testTag("cloud_backup_card"),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              val backupBusy = cloudBackupState.isCreating || cloudBackupState.isRestoring || cloudBackupState.isDeleting
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.CloudUpload,
-                  tint = NovaCyan,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                  text = "Облачный бэкап (Firebase Storage)",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                  onClick = onRefreshCloudBackupMetadata,
-                  enabled = !backupBusy,
-                  modifier = Modifier.testTag("refresh_cloud_backup_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Обновить статус резервной копии",
-                    tint = NovaCyan,
+              if (showPrivacyAndSecurity) {
+                item(key = "settings_privacy_security", contentType = "settings_card") {
+                  NovaGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      SettingsCardHeader(icon = Icons.Filled.Security, title = uiStrings.privacySecurityTitle)
+                      SettingsSwitchRow(
+                        title = uiStrings.readReceipts,
+                        checked = settings.readReceiptsEnabled,
+                        onCheckedChange = onSetReadReceiptsEnabled,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.hideNotifPreview,
+                        checked = settings.hideNotificationPreview,
+                        onCheckedChange = onSetHideNotificationPreview,
+                      )
+                      SettingsSwitchRow(
+                        title = uiStrings.secretScreenProtection,
+                        checked = settings.secretChatScreenProtection,
+                        onCheckedChange = onSetSecretChatScreenProtection,
+                      )
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        OutlinedButton(
+                          onClick = { showPinDialog = true },
+                          modifier = Modifier.weight(1f).height(48.dp).testTag("set_pin_button"),
+                        ) {
+                          Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(if (settings.passcodeEnabled) uiStrings.changePinBtn else uiStrings.setPinBtn, maxLines = 1)
+                        }
+                        if (settings.passcodeEnabled) {
+                          OutlinedButton(
+                            onClick = onLockNow,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("lock_now_button"),
+                          ) {
+                            Text(uiStrings.lockNowBtn, maxLines = 1)
+                          }
+                        }
+                      }
+                      if (settings.passcodeEnabled) {
+                        TextButton(
+                          onClick = onDisablePasscode,
+                          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                          modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                          Text(uiStrings.disablePinBtn)
+                        }
+                      }
+                      if (settings.passcodeEnabled && biometricCapability.isAvailable) {
+                        SettingsSwitchRow(
+                          title = uiStrings.biometricBtn,
+                          icon = Icons.Filled.Fingerprint,
+                          checked = settings.biometricEnabled,
+                          onCheckedChange = onSetBiometricEnabled,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (showBackup) {
+                item(key = "settings_cloud_backup", contentType = "settings_card") {
+                  val backupBusy = cloudBackupState.isCreating || cloudBackupState.isRestoring || cloudBackupState.isDeleting
+                  NovaGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      SettingsCardHeader(icon = Icons.Filled.CloudUpload, title = uiStrings.backupTitle)
+                      if (currentGoogleEmail.isNotBlank() && isGoogleEmailBound) {
+                        Text(
+                          text = currentGoogleEmail,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Button(
+                          onClick = {
+                            cloudBackupPassphraseInput = ""
+                            cloudBackupPassphraseMode = "create"
+                          },
+                          enabled = !backupBusy,
+                          modifier = Modifier.weight(1f).height(48.dp).testTag("create_cloud_backup_button"),
+                        ) {
+                          Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(uiStrings.backupBtn, maxLines = 1)
+                        }
+                        OutlinedButton(
+                          onClick = {
+                            cloudBackupPassphraseInput = ""
+                            cloudBackupPassphraseMode = "restore"
+                          },
+                          enabled = !backupBusy,
+                          modifier = Modifier.weight(1f).height(48.dp).testTag("restore_cloud_backup_button"),
+                        ) {
+                          Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(uiStrings.restoreBtn, maxLines = 1)
+                        }
+                      }
+                      if (cloudBackupState.summary != null) {
+                        TextButton(
+                          onClick = onDeleteCloudBackup,
+                          enabled = !backupBusy,
+                          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                          modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+                        ) {
+                          Text(uiStrings.deleteBackupBtn)
+                        }
+                      }
+                    }
+                  }
+                }
+                item(key = "settings_secure_export", contentType = "settings_card") {
+                  SettingsSecureExportCard(
+                    chats = chatsList,
+                    messagesByChat = analyticsMessagesByChat,
+                    ecPublicKey = settings.ecPublicKey,
+                    ecPrivateKey = settings.ecPrivateKey,
                   )
                 }
               }
-              Text(
-                text = "Зашифрованная резервная копия истории чатов, настроек и ключей E2EE (PBKDF2 + AES-256-GCM) на вашем личном пароле.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
 
-              val backupSummary = cloudBackupState.summary
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Column(
-                  modifier = Modifier.padding(12.dp),
-                  verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                  if (backupSummary != null) {
-                    val dateStr = remember(backupSummary.createdAtMillis) {
-                      SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-                        .format(Date(backupSummary.createdAtMillis))
-                    }
-                    Text(
-                      text = "Последняя копия: $dateStr",
-                      style = MaterialTheme.typography.titleSmall,
-                      fontWeight = FontWeight.SemiBold,
-                      color = NovaCyan,
-                    )
-                    Text(
-                      text = "${backupSummary.chatCount} чатов • ${backupSummary.messageCount} сообщений • ${formatCacheBytes(backupSummary.sizeBytes)}",
-                      style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                      text = "E2EE ключ: ${backupSummary.keyFingerprint} • ${backupSummary.storagePath}",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      maxLines = 2,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  } else {
-                    Text(
-                      text = "Резервная копия в Firebase Storage пока не найдена",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                }
-              }
-
-              val backupPct = cloudBackupState.progressPercent
-              if (backupPct != null && (cloudBackupState.isCreating || cloudBackupState.isRestoring)) {
-                val pctInt = (backupPct * 100f).toInt().coerceIn(0, 100)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+              if (onOpenConsole != null && searchQuery.isBlank()) {
+                item(key = "settings_console_footer", contentType = "settings_card") {
+                  NovaGlassCard(
+                    accentBorderColor = NovaCyan,
+                    onClick = { showConsolePasswordDialog = true },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_console_footer_card"),
                   ) {
-                    Text(
-                      text = if (cloudBackupState.isCreating) "Шифрование и выгрузка..." else "Загрузка и расшифровка...",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = NovaCyan,
-                    )
-                    Text(
-                      text = "$pctInt%",
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.Bold,
-                    )
-                  }
-                  LinearProgressIndicator(
-                    progress = { backupPct.coerceIn(0f, 1f) },
-                    color = NovaCyan,
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
-                  )
-                }
-              }
-
-              cloudBackupState.lastError?.takeIf { it.isNotBlank() }?.let { err ->
-                Text(
-                  text = err,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.error,
-                  modifier = Modifier.testTag("cloud_backup_error_text"),
-                )
-              }
-              cloudBackupState.lastStatusMessage?.takeIf { it.isNotBlank() }?.let { ok ->
-                Text(
-                  text = ok,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = NovaCyan,
-                  modifier = Modifier.testTag("cloud_backup_status_text"),
-                )
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Button(
-                  onClick = {
-                    cloudBackupPassphraseInput = ""
-                    cloudBackupPassphraseMode = "create"
-                  },
-                  enabled = !backupBusy,
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("create_cloud_backup_button"),
-                ) {
-                  if (cloudBackupState.isCreating) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(16.dp),
-                      strokeWidth = 2.dp,
-                      color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Шифрование...", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  } else {
-                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Создать бэкап", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                }
-                OutlinedButton(
-                  onClick = {
-                    cloudBackupPassphraseInput = ""
-                    cloudBackupPassphraseMode = "restore"
-                  },
-                  enabled = !backupBusy,
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("restore_cloud_backup_button"),
-                ) {
-                  if (cloudBackupState.isRestoring) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Загрузка...", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  } else {
-                    Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Восстановить", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                      NovaGlassIconBadge(icon = Icons.Filled.Terminal, tint = NovaCyan)
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(uiStrings.devConsoleTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                          if (settings.hasConsolePassword) "PIN / Password" else "Set Password",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                      Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = NovaCyan,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
                   }
                 }
               }
 
-              if (backupSummary != null) {
-                TextButton(
-                  onClick = onDeleteCloudBackup,
-                  enabled = !backupBusy,
-                  colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                  modifier = Modifier.align(Alignment.End).testTag("delete_cloud_backup_button"),
-                ) {
-                  Text(if (cloudBackupState.isDeleting) "Удаление..." else "Удалить копию из облака")
+              if (showAccount) {
+                item(key = "settings_account_actions", contentType = "settings_actions") {
+                  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                      onClick = onSignOut,
+                      enabled = !isDeletingAccount,
+                      colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
+                    ) {
+                      Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(uiStrings.signOutBtn)
+                    }
+                    Button(
+                      onClick = { showDeleteAccountDialog = true },
+                      enabled = !isDeletingAccount,
+                      colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                      ),
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("delete_account_button"),
+                    ) {
+                      if (isDeletingAccount) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(uiStrings.deletingLabel)
+                      } else {
+                        Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(uiStrings.deleteAccountBtn)
+                      }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                  }
                 }
               }
             }
           }
-        }
-        }
-
-        if (onOpenConsole != null && !hasSearch) {
-          item(key = "settings_console_footer", contentType = "settings_card") {
-            NovaGlassCard(
-              cornerRadius = 18.dp,
-              accentBorderColor = NovaCyan,
-              onClick = onOpenConsole,
-              modifier = Modifier
-                .animateItem()
-                .testTag("settings_console_footer_card"),
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                NovaGlassIconBadge(
-                  icon = Icons.Filled.Terminal,
-                  tint = NovaCyan,
-                  size = 34.dp,
-                  iconSize = 18.dp,
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "Расширенные инструменты",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                  Text(
-                    text = "Диагностика, кэш, E2EE и обновления в Консоли",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-                Icon(
-                  imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                  contentDescription = "Перейти в Консоль",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-
-        // Sign Out & Account Deletion
-        if (showAccountActions) {
-        item(key = "settings_account_actions", contentType = "settings_actions") {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.animateItem()) {
-            OutlinedButton(
-              onClick = onSignOut,
-              enabled = !isDeletingAccount,
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-              modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sign_out_button"),
-            ) {
-              Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text("Выйти из аккаунта")
-            }
-
-            Button(
-              onClick = { showDeleteAccountDialog = true },
-              enabled = !isDeletingAccount,
-              colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-              ),
-              modifier = Modifier.fillMaxWidth().height(50.dp).testTag("delete_account_button"),
-            ) {
-              if (isDeletingAccount) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Удаление аккаунта...")
-              } else {
-                Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Удалить аккаунт")
-              }
-            }
-          }
-          Spacer(modifier = Modifier.height(24.dp))
-        }
         }
       }
     }
@@ -2535,11 +1516,7 @@ fun SettingsScreen(
     AlertDialog(
       onDismissRequest = { showDeleteAccountDialog = false },
       title = { Text("Удалить аккаунт Notechat?") },
-      text = {
-        Text(
-          "Ваш профиль в каталоге, личные настройки уведомлений, заблокированный список и ключ E2EE будут безвозвратно удалены из Firestore и Firebase Auth.",
-        )
-      },
+      text = { Text("Профиль, настройки и ключи E2EE будут безвозвратно удалены.") },
       confirmButton = {
         TextButton(
           onClick = {
@@ -2548,13 +1525,9 @@ fun SettingsScreen(
           },
           colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
           modifier = Modifier.testTag("confirm_delete_account_button"),
-        ) {
-          Text("Удалить навсегда")
-        }
+        ) { Text("Удалить навсегда") }
       },
-      dismissButton = {
-        TextButton(onClick = { showDeleteAccountDialog = false }) { Text("Отмена") }
-      },
+      dismissButton = { TextButton(onClick = { showDeleteAccountDialog = false }) { Text("Отмена") } },
     )
   }
 
@@ -2562,12 +1535,12 @@ fun SettingsScreen(
     var pinInput by remember { mutableStateOf("") }
     AlertDialog(
       onDismissRequest = { showPinDialog = false },
-      title = { Text("Установить 4-значный код-пароль") },
+      title = { Text("Задать 4-значный PIN") },
       text = {
         OutlinedTextField(
           value = pinInput,
           onValueChange = { next -> pinInput = next.filter { it.isDigit() }.take(4) },
-          label = { Text("4 цифры PIN-кода") },
+          label = { Text("4 цифры") },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("new_pin_input"),
@@ -2584,42 +1557,24 @@ fun SettingsScreen(
           enabled = pinInput.length == 4,
         ) { Text("Сохранить") }
       },
-      dismissButton = {
-        TextButton(onClick = { showPinDialog = false }) { Text("Отмена") }
-      },
+      dismissButton = { TextButton(onClick = { showPinDialog = false }) { Text("Отмена") } },
     )
   }
 
   cloudBackupPassphraseMode?.let { mode ->
-    val isCreateMode = mode == "create"
+    val isCreate = mode == "create"
     AlertDialog(
       onDismissRequest = { cloudBackupPassphraseMode = null },
-      title = {
-        Text(
-          if (isCreateMode) "Ключ шифрования резервной копии"
-          else "Расшифровка облачной копии",
-        )
-      },
+      title = { Text(if (isCreate) "Пароль резервной копии" else "Расшифровка копии") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = if (isCreateMode) {
-              "Введите секретный пароль (минимум 4 символа). Он защищает историю чатов, настройки и приватный ключ E2EE в Firebase Storage."
-            } else {
-              "Введите пароль, которым была зашифрована ваша резервная копия в Firebase Storage."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          OutlinedTextField(
-            value = cloudBackupPassphraseInput,
-            onValueChange = { cloudBackupPassphraseInput = it.take(128) },
-            label = { Text("Пароль шифрования") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("cloud_backup_passphrase_input"),
-          )
-        }
+        OutlinedTextField(
+          value = cloudBackupPassphraseInput,
+          onValueChange = { cloudBackupPassphraseInput = it.take(128) },
+          label = { Text("Пароль (мин. 4 символа)") },
+          visualTransformation = PasswordVisualTransformation(),
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("cloud_backup_passphrase_input"),
+        )
       },
       confirmButton = {
         Button(
@@ -2627,30 +1582,583 @@ fun SettingsScreen(
             val clean = cloudBackupPassphraseInput.trim()
             cloudBackupPassphraseMode = null
             cloudBackupPassphraseInput = ""
-            if (isCreateMode) {
-              onCreateCloudBackup(clean)
-            } else {
-              onRestoreCloudBackup(clean)
-            }
+            if (isCreate) onCreateCloudBackup(clean) else onRestoreCloudBackup(clean)
           },
           enabled = cloudBackupPassphraseInput.trim().length >= 4,
           modifier = Modifier.testTag("cloud_backup_confirm_button"),
-        ) {
-          Text(if (isCreateMode) "Зашифровать и загрузить" else "Расшифровать и восстановить")
-        }
+        ) { Text(if (isCreate) "Создать" else "Восстановить") }
       },
-      dismissButton = {
-        TextButton(onClick = { cloudBackupPassphraseMode = null }) {
-          Text("Отмена")
-        }
-      },
+      dismissButton = { TextButton(onClick = { cloudBackupPassphraseMode = null }) { Text("Отмена") } },
       modifier = Modifier.testTag("cloud_backup_passphrase_dialog"),
+    )
+  }
+
+  if (showConsolePasswordDialog && onOpenConsole != null) {
+    ConsolePasswordDialog(
+      hasExistingPassword = settings.hasConsolePassword,
+      onVerify = onVerifyConsolePassword,
+      onSaveNewPassword = onSetConsolePassword,
+      onUnlocked = {
+        showConsolePasswordDialog = false
+        onOpenConsole()
+      },
+      onDismiss = { showConsolePasswordDialog = false },
+    )
+  }
+
+  activeLanguagePickerTarget?.let { target ->
+    val (sheetTitle, sheetSubtitle, currentLang) = when (target) {
+      "translation" -> Triple(
+        uiStrings.translationLangSheetTitle,
+        uiStrings.translationLangSheetSubtitle,
+        settings.translationLanguage,
+      )
+      "voice" -> Triple(
+        uiStrings.voiceLangSheetTitle,
+        uiStrings.voiceLangSheetSubtitle,
+        settings.voiceTranscriptionLanguage,
+      )
+      else -> Triple(
+        uiStrings.appLangSheetTitle,
+        uiStrings.appLangSheetSubtitle,
+        settings.appLanguage,
+      )
+    }
+    NovaLanguagePickerBottomSheet(
+      title = sheetTitle,
+      subtitle = sheetSubtitle,
+      selectedLanguage = currentLang,
+      onSelectLanguage = { chosen ->
+        when (target) {
+          "translation" -> onSetTranslationLanguage(chosen)
+          "voice" -> onSetVoiceTranscriptionLanguage(chosen)
+          else -> onSetAppLanguage(chosen)
+        }
+      },
+      onDismiss = { activeLanguagePickerTarget = null },
     )
   }
 }
 
-private fun formatCacheBytes(bytes: Long): String = when {
-  bytes < 1024L -> "$bytes Б"
-  bytes < 1024L * 1024L -> "${bytes / 1024L} КБ"
-  else -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
+@Composable
+private fun ConsolePasswordDialog(
+  hasExistingPassword: Boolean,
+  onVerify: (String) -> Boolean,
+  onSaveNewPassword: (String) -> Unit,
+  onUnlocked: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var passwordInput by remember { mutableStateOf("") }
+  var confirmInput by remember { mutableStateOf("") }
+  var showPassword by remember { mutableStateOf(false) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+  var isChangingPassword by remember { mutableStateOf(false) }
+  var currentVerified by remember { mutableStateOf(false) }
+
+  val isSetupMode = !hasExistingPassword || (isChangingPassword && currentVerified)
+  val canSubmit = if (isSetupMode) {
+    passwordInput.trim().length >= 4 && passwordInput.trim() == confirmInput.trim()
+  } else {
+    passwordInput.isNotBlank()
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("console_password_dialog"),
+    icon = {
+      Icon(
+        imageVector = Icons.Filled.Lock,
+        contentDescription = null,
+        tint = NovaCyan,
+      )
+    },
+    title = {
+      Text(
+        when {
+          !hasExistingPassword -> "Пароль консоли разработчика"
+          isSetupMode -> "Новый пароль консоли"
+          else -> "Вход в консоль разработчика"
+        },
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = when {
+            !hasExistingPassword -> "Задайте пароль (мин. 4 символа). Он будет храниться в зашифрованном виде на устройстве."
+            isSetupMode -> "Придумайте новый пароль (мин. 4 символа) и подтвердите его."
+            else -> "Введите пароль для доступа к инструментам разработчика."
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = passwordInput,
+          onValueChange = {
+            passwordInput = it.take(64)
+            errorMessage = null
+          },
+          label = { Text(if (isSetupMode) "Новый пароль" else "Пароль") },
+          singleLine = true,
+          visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+          trailingIcon = {
+            IconButton(
+              onClick = { showPassword = !showPassword },
+              modifier = Modifier.testTag("console_password_visibility_toggle"),
+            ) {
+              Icon(
+                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                contentDescription = if (showPassword) "Скрыть пароль" else "Показать пароль",
+              )
+            }
+          },
+          isError = errorMessage != null,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("console_password_input"),
+        )
+        if (isSetupMode) {
+          OutlinedTextField(
+            value = confirmInput,
+            onValueChange = {
+              confirmInput = it.take(64)
+              errorMessage = null
+            },
+            label = { Text("Повторите пароль") },
+            singleLine = true,
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            isError = confirmInput.isNotEmpty() && confirmInput.trim() != passwordInput.trim(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("console_password_confirm_input"),
+          )
+        }
+        if (errorMessage != null) {
+          Text(
+            text = errorMessage.orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("console_password_error"),
+          )
+        }
+        if (hasExistingPassword && !isSetupMode) {
+          TextButton(
+            onClick = {
+              if (onVerify(passwordInput)) {
+                currentVerified = true
+                isChangingPassword = true
+                passwordInput = ""
+                confirmInput = ""
+                errorMessage = null
+              } else {
+                errorMessage = "Введите текущий пароль, чтобы сменить его"
+              }
+            },
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("console_change_password_button"),
+          ) {
+            Text("Сменить пароль")
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          if (isSetupMode) {
+            val clean = passwordInput.trim()
+            if (clean.length < 4) {
+              errorMessage = "Минимум 4 символа"
+            } else if (clean != confirmInput.trim()) {
+              errorMessage = "Пароли не совпадают"
+            } else {
+              onSaveNewPassword(clean)
+              onUnlocked()
+            }
+          } else {
+            if (onVerify(passwordInput)) {
+              onUnlocked()
+            } else {
+              errorMessage = "Неверный пароль"
+              passwordInput = ""
+            }
+          }
+        },
+        enabled = canSubmit,
+        modifier = Modifier.testTag("console_password_submit_button"),
+      ) {
+        Text(if (isSetupMode) "Сохранить и войти" else "Войти")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Отмена") }
+    },
+  )
+}
+
+@Composable
+private fun SettingsCardHeader(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    NovaGlassIconBadge(icon = icon, tint = MaterialTheme.colorScheme.primary)
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleSmall,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+  title: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  subtitle: String? = null,
+  icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+  switchTestTag: String? = null,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    if (icon != null) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(20.dp),
+      )
+    }
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+      )
+      if (!subtitle.isNullOrBlank()) {
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
+    )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsTypographyCard(
+  settings: NovaSettingsState,
+  uiStrings: NovaUiStrings,
+  isDarkTheme: Boolean,
+  onSetMessageFontScale: (Float) -> Unit,
+  onSetAppFont: (NovaAppFont) -> Unit,
+) {
+  val clampedScale = settings.messageFontScale.coerceIn(0.80f, 1.50f)
+  val scalePercent = (clampedScale * 100f).roundToInt()
+  val activeBodyFamily = novaBodyFontFamilyFor(settings.appFont)
+  val activeDisplayFamily = novaDisplayFontFamilyFor(settings.appFont)
+  val previewCornerDp = if (settings.defaultBubbleShape != ChatBubbleShapeStyle.ROUNDED) {
+    settings.defaultBubbleShape.outerDp.dp
+  } else {
+    settings.defaultBubbleCornerRadiusDp.coerceIn(6, 28).dp
+  }
+  val outgoingColor = if (settings.defaultBubbleAccent == ChatBubbleAccent.DEFAULT) {
+    MaterialTheme.colorScheme.primary
+  } else {
+    Color(settings.defaultBubbleAccent.startHex(isDarkTheme))
+  }
+  val outgoingEndColor = if (settings.defaultBubbleAccent == ChatBubbleAccent.DEFAULT) {
+    MaterialTheme.colorScheme.primary
+  } else {
+    Color(settings.defaultBubbleAccent.endHex(isDarkTheme))
+  }
+
+  NovaGlassCard(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("settings_typography_card"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      SettingsCardHeader(icon = Icons.Filled.FormatSize, title = uiStrings.typographyTitle)
+
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("settings_font_preview_bubble"),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = uiStrings.fontPreviewHeader,
+              style = MaterialTheme.typography.labelSmall,
+              fontFamily = activeDisplayFamily,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "${uiStrings.fontLabel(settings.appFont)} • $scalePercent%",
+              style = MaterialTheme.typography.labelSmall,
+              fontFamily = activeBodyFamily,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+              alpha = if (settings.defaultBubbleTransparency) 0.72f else 1f,
+            ),
+            shape = RoundedCornerShape(
+              topStart = previewCornerDp,
+              topEnd = previewCornerDp,
+              bottomEnd = previewCornerDp,
+              bottomStart = 4.dp,
+            ),
+            modifier = Modifier.fillMaxWidth(0.86f),
+          ) {
+            Text(
+              text = uiStrings.fontPreviewIncoming,
+              fontFamily = activeBodyFamily,
+              fontSize = 14.sp * clampedScale,
+              lineHeight = 20.sp * clampedScale,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .clip(
+                  RoundedCornerShape(
+                    topStart = previewCornerDp,
+                    topEnd = previewCornerDp,
+                    bottomStart = previewCornerDp,
+                    bottomEnd = 4.dp,
+                  ),
+                )
+                .then(
+                  if (settings.defaultBubbleAccent.isGradient) {
+                    Modifier.background(
+                      Brush.linearGradient(listOf(outgoingColor, outgoingEndColor)),
+                      alpha = if (settings.defaultBubbleTransparency) 0.80f else 1f,
+                    )
+                  } else {
+                    Modifier.background(
+                      outgoingColor.copy(alpha = if (settings.defaultBubbleTransparency) 0.80f else 1f),
+                    )
+                  },
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+              Text(
+                text = "${uiStrings.fontPreviewOutgoing} ${settings.quickReactionEmoji}",
+                fontFamily = activeBodyFamily,
+                fontSize = 15.sp * clampedScale,
+                lineHeight = 21.sp * clampedScale,
+                color = Color.White,
+              )
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = uiStrings.messageFontSizeTitle,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+          )
+          Text(
+            text = uiStrings.messageFontSizeSubtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          if (scalePercent != 100) {
+            TextButton(
+              onClick = { onSetMessageFontScale(1.0f) },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("settings_font_scale_reset_button"),
+            ) {
+              Text("100%")
+            }
+          }
+          Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.testTag("settings_font_scale_value"),
+          ) {
+            Text(
+              text = "$scalePercent%",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
+        }
+      }
+
+      Slider(
+        value = clampedScale,
+        onValueChange = { raw ->
+          val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.50f)
+          onSetMessageFontScale(snapped)
+        },
+        valueRange = 0.80f..1.50f,
+        steps = 13,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("settings_message_font_slider"),
+      )
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        val presets = listOf(
+          85 to 0.85f,
+          100 to 1.00f,
+          115 to 1.15f,
+          130 to 1.30f,
+          145 to 1.45f,
+        )
+        presets.forEach { (pct, scaleVal) ->
+          FilterChip(
+            selected = kotlin.math.abs(clampedScale - scaleVal) < 0.03f,
+            onClick = { onSetMessageFontScale(scaleVal) },
+            label = { Text("$pct%") },
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("settings_font_scale_chip_$pct"),
+          )
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+      Text(
+        text = uiStrings.fontFamilyTitle,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.Medium,
+      )
+      Text(
+        text = uiStrings.fontFamilyCoreSubtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        NovaAppFont.CORE_FAMILIES.forEach { fontOption ->
+          val selected = settings.appFont == fontOption
+          val optionFamily = novaBodyFontFamilyFor(fontOption)
+          FilterChip(
+            selected = selected,
+            onClick = { onSetAppFont(fontOption) },
+            label = {
+              Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                Text(
+                  text = uiStrings.fontLabel(fontOption),
+                  fontFamily = optionFamily,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                )
+                Text(
+                  text = fontOption.previewSample,
+                  fontFamily = optionFamily,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                )
+              }
+            },
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("settings_font_family_${fontOption.name}"),
+          )
+        }
+      }
+
+      Text(
+        text = uiStrings.fontFamilyExtraTitle,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        NovaAppFont.DESIGNER_FAMILIES.forEach { fontOption ->
+          val selected = settings.appFont == fontOption
+          val optionFamily = novaBodyFontFamilyFor(fontOption)
+          FilterChip(
+            selected = selected,
+            onClick = { onSetAppFont(fontOption) },
+            label = {
+              Text(
+                text = uiStrings.fontLabel(fontOption),
+                fontFamily = optionFamily,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              )
+            },
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("settings_font_family_${fontOption.name}"),
+          )
+        }
+      }
+    }
+  }
 }

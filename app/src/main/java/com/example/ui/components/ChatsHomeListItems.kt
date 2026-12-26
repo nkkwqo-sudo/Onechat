@@ -1,11 +1,16 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Unarchive
@@ -40,19 +47,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -60,7 +66,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import com.example.data.model.AvatarAnimationStyle
 import com.example.data.model.ChatRoom
 import com.example.data.model.ChatType
@@ -70,13 +79,15 @@ import com.example.ui.screens.resolveChatDisplayTitle
 import com.example.ui.theme.NovaCyan
 import com.example.ui.theme.discordPressScale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SwipeableChatListItem(
   room: ChatRoom,
   isPinned: Boolean,
+  isMuted: Boolean = false,
+  isArchived: Boolean = false,
   allowSwipeActions: Boolean,
   onTogglePin: () -> Unit,
+  onToggleMute: (() -> Unit)? = null,
   onToggleArchive: () -> Unit,
   modifier: Modifier = Modifier,
   content: @Composable (Modifier) -> Unit,
@@ -86,50 +97,42 @@ internal fun SwipeableChatListItem(
     return
   }
   val haptic = LocalHapticFeedback.current
-  val swipeState = rememberSwipeToDismissBoxState(
-    confirmValueChange = { value ->
-      when (value) {
-        SwipeToDismissBoxValue.StartToEnd -> {
-          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-          onTogglePin()
-          false
-        }
-        SwipeToDismissBoxValue.EndToStart -> {
-          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-          onToggleArchive()
-          false
-        }
-        SwipeToDismissBoxValue.Settled -> false
-      }
-    },
-  )
+  val density = LocalDensity.current
+  val scope = rememberCoroutineScope()
+  val pinThresholdPx = with(density) { 88.dp.toPx() }
+  val maxLeftRevealPx = with(density) { (if (onToggleMute != null) 152.dp else 88.dp).toPx() }
+  val offsetX = remember(room.id) { Animatable(0f) }
 
-  SwipeToDismissBox(
-    state = swipeState,
-    modifier = modifier.testTag("chat_swipe_row_${room.id}"),
-    enableDismissFromStartToEnd = true,
-    enableDismissFromEndToStart = true,
-    backgroundContent = {
-      val dir = swipeState.dismissDirection
-      val bgColor by animateColorAsState(
-        targetValue = when (dir) {
-          SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
-          SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.tertiaryContainer
-          SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        label = "chat_swipe_bg_${room.id}",
-      )
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(horizontal = 14.dp)
-          .clip(RoundedCornerShape(20.dp))
-          .background(bgColor)
-          .padding(horizontal = 20.dp),
-      ) {
-        if (dir == SwipeToDismissBoxValue.StartToEnd) {
+  val dragState = rememberDraggableState { delta ->
+    val next = (offsetX.value + delta).coerceIn(-maxLeftRevealPx * 1.08f, pinThresholdPx * 1.15f)
+    scope.launch { offsetX.snapTo(next) }
+  }
+
+  val isSwipingRight = offsetX.value > 8f
+  val isSwipingLeft = offsetX.value < -8f
+
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("chat_swipe_row_${room.id}"),
+  ) {
+    // Background action tray revealed behind the chat row
+    Row(
+      modifier = Modifier
+        .matchParentSize()
+        .padding(horizontal = 14.dp, vertical = 2.dp)
+        .clip(RoundedCornerShape(20.dp)),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (isSwipingRight) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 20.dp),
+          contentAlignment = Alignment.CenterStart,
+        ) {
           Row(
-            modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -145,29 +148,114 @@ internal fun SwipeableChatListItem(
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
           }
-        } else if (dir == SwipeToDismissBoxValue.EndToStart) {
-          Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        }
+      } else if (isSwipingLeft) {
+        Row(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (onToggleMute != null) {
+            Box(
+              modifier = Modifier
+                .width(76.dp)
+                .fillMaxSize()
+                .background(
+                  if (isMuted) MaterialTheme.colorScheme.primaryContainer
+                  else MaterialTheme.colorScheme.secondaryContainer,
+                )
+                .clickable {
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  onToggleMute()
+                  scope.launch { offsetX.animateTo(0f, spring(stiffness = 500f)) }
+                }
+                .testTag("swipe_mute_${room.id}"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Icon(
+                  imageVector = if (isMuted) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                  contentDescription = if (isMuted) "Включить звук" else "Без звука",
+                  tint = if (isMuted) MaterialTheme.colorScheme.onPrimaryContainer
+                  else MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(20.dp),
+                )
+                Text(
+                  text = if (isMuted) "Звук" else "Тихо",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (isMuted) MaterialTheme.colorScheme.onPrimaryContainer
+                  else MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
+            }
+          }
+          Box(
+            modifier = Modifier
+              .width(76.dp)
+              .fillMaxSize()
+              .background(MaterialTheme.colorScheme.tertiaryContainer)
+              .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onToggleArchive()
+                scope.launch { offsetX.animateTo(0f, spring(stiffness = 500f)) }
+              }
+              .testTag("swipe_archive_${room.id}"),
+            contentAlignment = Alignment.Center,
           ) {
-            Text(
-              text = "В архив",
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
-            Icon(
-              imageVector = Icons.Filled.Archive,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Icon(
+                imageVector = if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                contentDescription = if (isArchived) "Из архива" else "В архив",
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = if (isArchived) "Вернуть" else "Архив",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+              )
+            }
           }
         }
       }
-    },
-  ) {
-    content(Modifier)
+    }
+
+    Box(
+      modifier = Modifier
+        .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+        .draggable(
+          state = dragState,
+          orientation = Orientation.Horizontal,
+          onDragStopped = {
+            val current = offsetX.value
+            when {
+              current >= pinThresholdPx * 0.72f -> {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onTogglePin()
+                scope.launch { offsetX.animateTo(0f, spring(stiffness = 500f)) }
+              }
+              current <= -maxLeftRevealPx * 0.42f -> {
+                scope.launch { offsetX.animateTo(-maxLeftRevealPx, spring(stiffness = 520f)) }
+              }
+              else -> {
+                scope.launch { offsetX.animateTo(0f, spring(stiffness = 520f)) }
+              }
+            }
+          },
+        ),
+    ) {
+      content(Modifier)
+    }
   }
 }
 
@@ -196,6 +284,7 @@ internal fun ChatListItemCard(
   onClick: () -> Unit,
   onAvatarClick: () -> Unit = onClick,
   onTogglePin: (() -> Unit)? = null,
+  onToggleMute: (() -> Unit)? = null,
   onToggleBiometricLock: ((Boolean) -> Unit)? = null,
   onAssignToFolder: (() -> Unit)? = null,
   onDeleteChat: (() -> Unit)? = null,
@@ -224,20 +313,37 @@ internal fun ChatListItemCard(
     onAssignToFolder != null || onDeleteChat != null || onLeaveChat != null) &&
     room.parsedType != ChatType.AI
 
+  val perf = com.example.performance.LocalNovaPerf.current
+  val lightweightRows = perf.isEcoMode || perf.isUltraLowEnd
+  val liquidGlass = LocalNovaLiquidGlassEnabled.current && !lightweightRows
+  val isDark = isNovaDarkSurface()
   Column(modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
     Box(modifier = Modifier.fillMaxWidth()) {
       Surface(
         color = when {
+          liquidGlass && isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.36f else 0.56f)
+          liquidGlass && isPinned -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.30f else 0.48f)
+          liquidGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.24f else 0.42f)
           isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
           isPinned -> MaterialTheme.colorScheme.surfaceContainer
           else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
         shape = RoundedCornerShape(20.dp),
-        tonalElevation = if (isSelected) 2.dp else 0.dp,
+        border = if (liquidGlass) {
+          rememberLiquidGlassBorder(
+            accentColor = MaterialTheme.colorScheme.primary,
+            highlighted = isSelected,
+            width = 0.6.dp,
+          )
+        } else {
+          null
+        },
+        tonalElevation = if (liquidGlass || lightweightRows) 0.dp else if (isSelected) 2.dp else 0.dp,
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(20.dp))
-          .discordPressScale(rowInteraction, pressedScale = 0.985f)
+          .then(if (liquidGlass) Modifier.novaLiquidGlassSheen(intensity = if (isSelected) 0.65f else 0.42f) else Modifier)
+          .then(if (lightweightRows) Modifier else Modifier.discordPressScale(rowInteraction, pressedScale = 0.985f))
           .combinedClickable(
             interactionSource = rowInteraction,
             indication = LocalIndication.current,
@@ -264,6 +370,11 @@ internal fun ChatListItemCard(
             room.parsedType == ChatType.DIRECT && peer != null -> peer.parsedAvatarAnimation
             else -> AvatarAnimationStyle.NONE
           }
+          val avatarBadgeRingColor = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            isPinned -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+          }
           NovaAvatar(
             displayName = displayTitle,
             avatarUrl = peer?.avatarUrl.orEmpty(),
@@ -273,11 +384,11 @@ internal fun ChatListItemCard(
             isOnline = peerOnline,
             hasActiveStatusRing = hasActiveStatusRing,
             showStatusBadge = statusForChat != null,
+            badgeBorderColor = avatarBadgeRingColor,
+            hideWhenOffline = true,
             animatePulse = animatedAvatarsEnabled && listAvatarAnim != AvatarAnimationStyle.NONE,
             size = 54.dp,
-            modifier = Modifier
-              .clip(CircleShape)
-              .clickable(onClick = onAvatarClick),
+            modifier = Modifier.clickable(onClick = onAvatarClick),
           )
           Spacer(modifier = Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
@@ -467,6 +578,23 @@ internal fun ChatListItemCard(
                 onTogglePin()
               },
               modifier = Modifier.testTag("chat_pin_action_${room.id}"),
+            )
+          }
+          if (onToggleMute != null) {
+            DropdownMenuItem(
+              text = { Text(if (isMuted) "Включить уведомления" else "Выключить звук") },
+              leadingIcon = {
+                Icon(
+                  imageVector = if (isMuted) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              },
+              onClick = {
+                showItemMenu = false
+                onToggleMute()
+              },
+              modifier = Modifier.testTag("chat_mute_action_${room.id}"),
             )
           }
           if (onAssignToFolder != null) {
